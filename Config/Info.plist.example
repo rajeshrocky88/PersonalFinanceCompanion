@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Replace with your iOS OAuth 2.0 Client ID from Google Cloud Console -->
+	<key>GIDClientID</key>
+	<string>YOUR_IOS_CLIENT_ID.apps.googleusercontent.com</string>
+
+	<!-- Replace with your reversed iOS OAuth Client ID for OAuth redirect callbacks -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com.googleusercontent.apps.YOUR_IOS_CLIENT_ID</string>
+			</array>
+		</dict>
+	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>Scan bills and receipts on-device to extract and categorize items automatically.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Record spoken transactions so on-device AI can convert them into structured JSON.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Transcribe your voice on-device for natural-language transaction logging.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Select receipt images or screenshots to extract transaction items on-device.</string>
+</dict>
+</plist>

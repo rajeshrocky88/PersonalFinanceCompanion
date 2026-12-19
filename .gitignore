@@ -1,0 +1,14 @@
+# macOS
+.DS_Store
+
+# Xcode user-specific & build data
+xcuserdata/
+*.xcuserstate
+*.xcscmblueprint
+*.moved-aside
+DerivedData/
+build/
+
+# Swift Package Manager local build cache (keep Package.resolved tracked!)
+.build/
+.swiftpm/

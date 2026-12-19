@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+	<dict>
+		<key>GIDClientID</key>
+		<string>1010641176670-l3o54a3ig3evor3ffe1e39n5qv63l9u9.apps.googleusercontent.com</string>
+			<key>CFBundleURLTypes</key>
+			<array>
+				<dict>
+					<key>CFBundleTypeRole</key>
+					<string>Editor</string>
+					<key>CFBundleURLSchemes</key>
+					<array>
+						<string>com.googleusercontent.apps.1010641176670-l3o54a3ig3evor3ffe1e39n5qv63l9u9</string>
+					</array>
+				</dict>
+			</array>
+		<key>NSCameraUsageDescription</key>
+		<string>Scan bills and receipts on-device to extract and categorize items automatically.</string>
+		<key>NSMicrophoneUsageDescription</key>
+		<string>Record spoken transactions so on-device AI can convert them into structured JSON.</string>
+		<key>NSSpeechRecognitionUsageDescription</key>
+		<string>Transcribe your voice on-device for natural-language transaction logging.</string>
+		<key>NSPhotoLibraryUsageDescription</key>
+		<string>Select receipt images or screenshots to extract transaction items on-device.</string>
+		</dict>
+	</plist>
