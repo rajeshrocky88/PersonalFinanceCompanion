@@ -67,22 +67,22 @@ enum GoogleDriveError: LocalizedError, Equatable, Sendable {
 
     var errorDescription: String? {
         switch self {
-        case .folderNotFound(let folderName):
-            return "Could not find the \"\(folderName)\" folder in your Google Drive. Open the web app first to initialize it."
-        case .catalogNotFound(let fileName):
-            return "Could not find \"\(fileName)\" inside PersonalFinanceApp. Sync your catalog from the web app first."
+        case .folderNotFound:
+            return "We couldn't find your synced finance data in Google Drive. Open your web app once to sync, then try again."
+        case .catalogNotFound:
+            return "Your accounts and categories haven't been synced to Google Drive yet. Sync once from your web app, then try again."
         case .unauthorized:
-            return "Your Google Drive authorization expired. Please sign in again."
-        case .forbidden(let message):
-            return "Google Drive access denied: \(message)"
-        case .invalidCatalogData(let details):
-            return "The catalog file could not be read: \(details)"
-        case .invalidTransactionsData(let details):
-            return "Existing inbox file is malformed and cannot be safely merged: \(details)"
-        case .httpError(let statusCode, let message):
-            return "Google Drive request failed (HTTP \(statusCode)): \(message)"
+            return "Your Google session expired. Please sign in again."
+        case .forbidden:
+            return "Google Drive access is required to sync your data. Please sign in again and grant Drive permission."
+        case .invalidCatalogData:
+            return "We couldn't read your synced accounts and categories. Please refresh from your web app and try again."
+        case .invalidTransactionsData:
+            return "We couldn't update your pending Google Drive transactions right now. Please sync from your web app and try again."
+        case .httpError:
+            return "Unable to connect to Google Drive right now. Please try again in a moment."
         case .invalidResponse:
-            return "Received an unexpected response from Google Drive."
+            return "Unable to reach Google Drive right now. Please try again."
         }
     }
 }
@@ -465,6 +465,7 @@ private extension Data {
     }
 }
 
+#if DEBUG
 // MARK: - SwiftUI Preview Mock
 
 struct MockGoogleDriveService: GoogleDriveServicing, Sendable {
@@ -500,3 +501,4 @@ struct MockGoogleDriveService: GoogleDriveServicing, Sendable {
         MobileTransactionsInbox(transactions: transactions)
     }
 }
+#endif

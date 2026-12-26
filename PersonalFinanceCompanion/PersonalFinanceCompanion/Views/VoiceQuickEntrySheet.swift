@@ -43,7 +43,7 @@ struct VoiceQuickEntrySheet: View {
                 .padding(20)
             }
             .background(Color(.systemGroupedBackground))
-            .navigationTitle("Voice & AI Quick Entry")
+            .navigationTitle("Quick Entry")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -68,7 +68,7 @@ struct VoiceQuickEntrySheet: View {
                 speechService.stopRecording()
             }
             .alert(
-                "Voice & AI Entry",
+                "Quick Entry",
                 isPresented: Binding(
                     get: { errorMessage != nil },
                     set: { if !$0 { errorMessage = nil } }
@@ -86,12 +86,9 @@ struct VoiceQuickEntrySheet: View {
     private var voiceInputCard: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Label(
-                    aiService.isAppleIntelligenceAvailable ? "Apple On-Device Intelligence" : "On-Device Smart Parser",
-                    systemImage: "sparkles"
-                )
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(FinanceTheme.emeraldAccent)
+                Label("Voice or Text", systemImage: "sparkles")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(FinanceTheme.emeraldAccent)
 
                 Spacer()
 
@@ -103,7 +100,7 @@ struct VoiceQuickEntrySheet: View {
             }
 
             TextField(
-                "Speak or type naturally (any language)...\ne.g. \"Spent 45.50 at Whole Foods on Sapphire card\"",
+                "Speak or type what you spent, earned, or transferred…",
                 text: $inputText,
                 axis: .vertical
             )
@@ -138,7 +135,7 @@ struct VoiceQuickEntrySheet: View {
                         } else {
                             Image(systemName: "wand.and.stars")
                         }
-                        Text(isAnalyzing ? "Translating..." : "Build JSON")
+                        Text(isAnalyzing ? "Understanding…" : "Review")
                     }
                     .font(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity)
@@ -166,9 +163,9 @@ struct VoiceQuickEntrySheet: View {
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    exampleChip("Paid 45.50 at Whole Foods with Sapphire 6922")
-                    exampleChip("Received 1500 paycheck into Free Checking")
-                    exampleChip("Transferred 250 from Checking to Credit Card")
+                    exampleChip("Paid 45.50 at Whole Foods for groceries")
+                    exampleChip("Received 1500 salary")
+                    exampleChip("Transferred 250 to Credit Card")
                 }
             }
         }
@@ -192,11 +189,10 @@ struct VoiceQuickEntrySheet: View {
 
     private func parsedPreviewCard(draft: NaturalLanguageTransactionDraft) -> some View {
         let previewTx = draft.toPreviewTransaction(in: catalog)
-        let jsonPreview = draft.prettyJSON(in: catalog)
 
         return VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text("Translated Transaction")
+                Text("Ready to Save")
                     .font(.headline)
                 Spacer()
                 Text(draft.type.displayTitle)
@@ -234,28 +230,13 @@ struct VoiceQuickEntrySheet: View {
             .padding(12)
             .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Generated JSON")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-
-                ScrollView(.horizontal, showsIndicators: true) {
-                    Text(jsonPreview)
-                        .font(.system(.caption2, design: .monospaced))
-                        .textSelection(.enabled)
-                        .padding(12)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            }
-
             HStack(spacing: 12) {
                 Button {
                     speechService.stopRecording()
                     dismiss()
                     onEditInForm(draft)
                 } label: {
-                    Text("Edit in Form")
+                    Text("Edit Details")
                         .font(.subheadline.weight(.semibold))
                         .frame(maxWidth: .infinity)
                         .frame(height: 48)
@@ -273,7 +254,7 @@ struct VoiceQuickEntrySheet: View {
                         } else {
                             Image(systemName: "icloud.and.arrow.up.fill")
                         }
-                        Text("Save to Drive")
+                        Text(isSubmitting ? "Saving…" : "Save")
                     }
                     .font(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity)
@@ -329,6 +310,7 @@ struct VoiceQuickEntrySheet: View {
     }
 }
 
+#if DEBUG
 #Preview {
     VoiceQuickEntrySheet(
         catalog: .sample,
@@ -336,3 +318,4 @@ struct VoiceQuickEntrySheet: View {
         onEditInForm: { _ in }
     )
 }
+#endif

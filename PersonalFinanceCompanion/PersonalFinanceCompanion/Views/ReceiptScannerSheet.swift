@@ -14,11 +14,10 @@ struct ReceiptScannerSheet: View {
     @State private var isPresentingCamera = false
 
     @State private var isProcessing = false
-    @State private var processingMessage = "Running on-device OCR & AI..."
+    @State private var processingMessage = "Reading receipt…"
     @State private var draft: ParsedReceiptDraft?
     @State private var saveMode: ReceiptSaveMode = .splitByCategory
     @State private var singleOverrideCategory: String = ""
-    @State private var showJSONPreview = false
 
     @State private var isSubmitting = false
     @State private var errorMessage: String?
@@ -32,7 +31,7 @@ struct ReceiptScannerSheet: View {
                     captureLandingView
                 }
             }
-            .navigationTitle("Scan Bill / Receipt")
+            .navigationTitle("Scan Receipt")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -92,10 +91,10 @@ struct ReceiptScannerSheet: View {
                 .padding(.top, 20)
 
                 VStack(spacing: 8) {
-                    Text("On-Device Receipt AI")
+                    Text("Scan a Receipt")
                         .font(.title2.weight(.bold))
 
-                    Text("Capture a receipt photo. Apple Vision OCR + on-device AI will extract items, match categories, and detect your payment card.")
+                    Text("Take a photo of your bill or pick one from your library to automatically fill items and categories.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -133,17 +132,6 @@ struct ReceiptScannerSheet: View {
                                 .background(FinanceTheme.skyAccent.opacity(0.14), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                                 .foregroundStyle(FinanceTheme.skyAccent)
                         }
-
-                        Button {
-                            Task { await loadSampleReceipt() }
-                        } label: {
-                            Label("Try Sample Grocery & Home Bill", systemImage: "sparkles")
-                                .font(.subheadline.weight(.semibold))
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 46)
-                                .background(Color(.secondarySystemFill), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                                .foregroundStyle(.primary)
-                        }
                     }
                 }
             }
@@ -180,23 +168,16 @@ struct ReceiptScannerSheet: View {
                     Text("Logging in \(profile.name) (\(catalog.currencySymbol) \(catalog.currency.uppercased()))")
                         .font(.caption.weight(.semibold))
                     Spacer()
-                }
-                .listRowBackground(Color(hex: profile.displayColorHex).opacity(0.10))
-
-                HStack {
-                    Label(draft.engineBadge, systemImage: "cpu.fill")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(FinanceTheme.emeraldAccent)
-                    Spacer()
                     if let last4 = draft.detectedCardLast4 {
                         Text("Card •••• \(last4)")
                             .font(.caption.weight(.semibold))
                             .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
+                            .padding(.vertical, 3)
                             .background(FinanceTheme.skyAccent.opacity(0.14), in: Capsule())
                             .foregroundStyle(FinanceTheme.skyAccent)
                     }
                 }
+                .listRowBackground(Color(hex: profile.displayColorHex).opacity(0.10))
             }
 
             Section("Merchant & Payment") {
@@ -223,7 +204,7 @@ struct ReceiptScannerSheet: View {
                 }
             }
 
-            Section("Drive Save Mode") {
+            Section("Save As") {
                 Picker("Save Mode", selection: $saveMode) {
                     ForEach(ReceiptSaveMode.allCases) { mode in
                         Text(mode.displayTitle).tag(mode)
@@ -304,17 +285,6 @@ struct ReceiptScannerSheet: View {
             } header: {
                 Text("Extracted Items (\(draft.items.count))")
             }
-
-            Section {
-                DisclosureGroup("Preview Generated JSON (\(generatedTransactions.count) tx)", isExpanded: $showJSONPreview) {
-                    ScrollView(.horizontal, showsIndicators: true) {
-                        Text(prettyJSON(for: generatedTransactions))
-                            .font(.system(.caption2, design: .monospaced))
-                            .textSelection(.enabled)
-                            .padding(.vertical, 6)
-                    }
-                }
-            }
         }
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom) {
@@ -328,8 +298,8 @@ struct ReceiptScannerSheet: View {
                         Image(systemName: "icloud.and.arrow.up.fill")
                     }
                     Text(isSubmitting
-                         ? "Saving to Drive..."
-                         : "Save \(generatedTransactions.count) Transaction\(generatedTransactions.count == 1 ? "" : "s") to Drive")
+                         ? "Saving…"
+                         : "Save \(generatedTransactions.count) Transaction\(generatedTransactions.count == 1 ? "" : "s")")
                         .font(.headline)
                 }
                 .frame(maxWidth: .infinity)
@@ -351,7 +321,7 @@ struct ReceiptScannerSheet: View {
 
     private func loadAndProcessPhoto(_ item: PhotosPickerItem) async {
         isProcessing = true
-        processingMessage = "Loading receipt photo..."
+        processingMessage = "Loading photo…"
         defer { isProcessing = false }
 
         do {
@@ -368,7 +338,7 @@ struct ReceiptScannerSheet: View {
     private func processCapturedImages(_ images: [UIImage]) async {
         guard !images.isEmpty else { return }
         isProcessing = true
-        processingMessage = "Extracting text & categorizing items on-device..."
+        processingMessage = "Reading receipt & organizing items…"
         defer { isProcessing = false }
 
         do {
@@ -378,26 +348,6 @@ struct ReceiptScannerSheet: View {
         } catch {
             errorMessage = error.localizedDescription
         }
-    }
-
-    private func loadSampleReceipt() async {
-        isProcessing = true
-        processingMessage = "Analyzing sample bill with on-device AI..."
-        defer { isProcessing = false }
-
-        let sampleReceiptText = """
-        WHOLE FOODS MARKET
-        2026-12-18
-        Organic Milk 1 Gal   5.49
-        Free Range Eggs      4.99
-        Fresh Avocados       6.50
-        Laundry Detergent   14.99
-        Tax                  2.56
-        Total               34.53
-        VISA **** 6922
-        """
-        let parsed = await aiService.analyzeReceipt(ocrText: sampleReceiptText, catalog: catalog)
-        applyParsedDraft(parsed)
     }
 
     private func applyParsedDraft(_ parsed: ParsedReceiptDraft) {
@@ -422,18 +372,10 @@ struct ReceiptScannerSheet: View {
     private func formatCurrency(_ amount: Double) -> String {
         catalog.formatAmount(amount)
     }
-
-    private func prettyJSON(for transactions: [MobileTransaction]) -> String {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .withoutEscapingSlashes]
-        guard let data = try? encoder.encode(MobileTransactionsInbox(transactions: transactions)),
-              let str = String(data: data, encoding: .utf8) else {
-            return "{}"
-        }
-        return str
-    }
 }
 
+#if DEBUG
 #Preview {
     ReceiptScannerSheet(catalog: .sample) { _ in }
 }
+#endif

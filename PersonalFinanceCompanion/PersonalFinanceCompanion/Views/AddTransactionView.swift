@@ -204,7 +204,7 @@ struct AddTransactionView: View {
     private func categorySection(title: String) -> some View {
         Section(title) {
             if formViewModel.filteredCategories.isEmpty {
-                Text("No matching categories found in mobile_catalog.json.")
+                Text("No categories available for this type.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             } else {

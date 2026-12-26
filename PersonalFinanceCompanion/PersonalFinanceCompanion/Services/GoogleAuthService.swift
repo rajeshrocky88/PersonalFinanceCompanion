@@ -45,18 +45,16 @@ enum GoogleAuthError: LocalizedError, Equatable, Sendable {
 
     var errorDescription: String? {
         switch self {
-        case .missingClientID:
-            return "Google Client ID (GIDClientID) is missing or unconfigured in Info.plist. See README.md for setup instructions."
+        case .missingClientID, .sdkNotLinked:
+            return "Google Sign-In is temporarily unavailable. Please try again later."
         case .missingPresentingViewController:
-            return "Unable to locate an active window to present Google Sign-In."
+            return "Unable to open Google Sign-In right now. Please try again."
         case .cancelled:
             return "Google Sign-In was cancelled."
         case .missingDriveScope:
-            return "Google Drive permission is required to read your catalog and save transactions."
+            return "Google Drive permission is required to sync your accounts and save transactions."
         case .notSignedIn:
             return "Your Google session has expired. Please sign in again."
-        case .sdkNotLinked:
-            return "GoogleSignIn-iOS package is not linked yet. Add https://github.com/google/GoogleSignIn-iOS in Xcode (File > Add Package Dependencies), or use 'Try Demo Mode' to test immediately."
         case .authenticationFailed(let message):
             return message
         }
@@ -255,6 +253,7 @@ final class GoogleAuthService: GoogleAuthProviding {
     #endif
 }
 
+#if DEBUG
 // MARK: - SwiftUI Preview Mock
 
 @MainActor
@@ -297,3 +296,4 @@ final class MockGoogleAuthService: GoogleAuthProviding {
         false
     }
 }
+#endif

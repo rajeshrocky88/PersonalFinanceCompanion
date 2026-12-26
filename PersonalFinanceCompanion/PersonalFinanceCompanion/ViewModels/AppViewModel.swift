@@ -29,9 +29,7 @@ final class AppViewModel {
     var catalogsByProfileId: [String: MobileCatalog]
     var remoteInboxCountsByProfileId: [String: Int] = [:]
     var offlineQueuesByProfileId: [String: [MobileTransaction]]
-    var demoTransactionsByProfileId: [String: [MobileTransaction]] = [:]
 
-    var isDemoMode: Bool = false
     var isRestoringSession: Bool = false
     var isBusy: Bool = false
     var loadingStepText: String?
@@ -82,19 +80,8 @@ final class AppViewModel {
         offlineQueuesByProfileId[activeProfile.id] ?? []
     }
 
-    var totalOfflineQueuedCount: Int {
-        offlineQueuesByProfileId.values.reduce(0) { $0 + $1.count }
-    }
-
-    var activeDemoTransactions: [MobileTransaction] {
-        demoTransactionsByProfileId[activeProfile.id] ?? []
-    }
-
     var pendingInboxCount: Int {
-        if isDemoMode {
-            return activeDemoTransactions.count
-        }
-        return (remoteInboxCountsByProfileId[activeProfile.id] ?? 0) + activeOfflineQueue.count
+        (remoteInboxCountsByProfileId[activeProfile.id] ?? 0) + activeOfflineQueue.count
     }
 
     var isAuthenticatedAndSynced: Bool {
@@ -103,17 +90,6 @@ final class AppViewModel {
 
     var hasIncompleteSyncAfterAuth: Bool {
         currentUser != nil && catalog == nil && !isBusy && !isRestoringSession
-    }
-
-    var demoInboxJSONPreview: String {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .withoutEscapingSlashes]
-        let inbox = MobileTransactionsInbox(transactions: activeDemoTransactions)
-        guard let data = try? encoder.encode(inbox),
-              let jsonString = String(data: data, encoding: .utf8) else {
-            return "{ \"transactions\": [] }"
-        }
-        return jsonString
     }
 
     // MARK: - Auth & Session Lifecycle
@@ -128,17 +104,17 @@ final class AppViewModel {
             }
             currentUser = restoredUser
             await loadProfilesAndCatalogFromDrive()
-        } catch GoogleAuthError.missingClientID {
-            // Leave on LoginView until user configures Info.plist or taps Sign In.
+        } catch GoogleAuthError.missingClientID, GoogleAuthError.sdkNotLinked {
+            // Leave on LoginView until configured or user taps Sign In.
         } catch {
-            presentError(title: "Session Restore Failed", error: error)
+            presentError(title: "Sign-In Unavailable", error: error)
         }
     }
 
     func signIn() async {
         guard !isBusy else { return }
         isBusy = true
-        loadingStepText = "Signing in with Google..."
+        loadingStepText = "Signing in with Google…"
 
         defer {
             isBusy = false
@@ -150,36 +126,10 @@ final class AppViewModel {
             currentUser = user
             await performDriveSync()
         } catch GoogleAuthError.cancelled {
-            // User dismissed Google OAuth sheet; no alert needed.
+            // User dismissed Google sign-in sheet; no alert needed.
         } catch {
             presentError(title: "Sign-In Failed", error: error)
         }
-    }
-
-    func startDemoMode() {
-        isDemoMode = true
-        currentUser = AuthenticatedGoogleUser(
-            userID: "demo-user",
-            email: "demo@personalfinance.app",
-            givenName: "Alex",
-            fullName: "Alex Morgan"
-        )
-        folderId = "demo-personal-finance-folder"
-        profiles = [.sampleUS, .sampleIndia]
-        activeProfile = .sampleUS
-        catalogsByProfileId = [
-            FinanceProfile.sampleUS.id: .sample,
-            FinanceProfile.sampleIndia.id: .sampleIndia
-        ]
-        demoTransactionsByProfileId = [:]
-        activeAlert = nil
-        showToast(
-            ToastBanner(
-                title: "Demo Mode Active",
-                subtitle: "Loaded US (USD) & India (INR) profiles",
-                isSuccess: true
-            )
-        )
     }
 
     // MARK: - Multi-Profile Switching & Refresh
@@ -190,7 +140,7 @@ final class AppViewModel {
             return
         }
 
-        // Clear any open form/scanner sheets so stale account/category IDs can never cross profiles.
+        // Clear any open entry sheets so stale account/category IDs can never cross profiles.
         isShowingAddTransaction = false
         isShowingReceiptScanner = false
         isShowingVoiceEntry = false
@@ -198,26 +148,13 @@ final class AppViewModel {
         isShowingProfileSwitcher = false
 
         activeProfile = profile
-        if !isDemoMode {
-            storage.saveActiveProfileId(profile.id)
-        }
-
-        if isDemoMode {
-            showToast(
-                ToastBanner(
-                    title: "Switched to \(profile.name)",
-                    subtitle: "\(profile.currencySymbol) \(profile.currency.uppercased()) • \(profile.mobileInboxFileName)",
-                    isSuccess: true
-                )
-            )
-            return
-        }
+        storage.saveActiveProfileId(profile.id)
 
         await refreshActiveProfileCatalogOnly()
         showToast(
             ToastBanner(
                 title: "Switched to \(profile.name)",
-                subtitle: "\(profile.currencySymbol) \(profile.currency.uppercased()) • \(profile.mobileInboxFileName)",
+                subtitle: "\(profile.currencySymbol) \(profile.currency.uppercased())",
                 isSuccess: true
             )
         )
@@ -229,29 +166,6 @@ final class AppViewModel {
 
     func refreshProfilesAndCatalog() async {
         guard currentUser != nil, !isBusy else { return }
-
-        if isDemoMode {
-            let nowISO = ISO8601DateFormatter().string(from: Date())
-            let base = activeProfile.id == FinanceProfile.sampleIndia.id ? MobileCatalog.sampleIndia : MobileCatalog.sample
-            catalogsByProfileId[activeProfile.id] = MobileCatalog(
-                schemaVersion: base.schemaVersion,
-                updatedAt: nowISO,
-                currency: base.currency,
-                profileId: activeProfile.id,
-                profileName: activeProfile.name,
-                accounts: base.accounts,
-                categories: base.categories
-            )
-            showToast(
-                ToastBanner(
-                    title: "\(activeProfile.name) Refreshed",
-                    subtitle: "\(base.accounts.count) accounts • \(base.categories.count) categories",
-                    isSuccess: true
-                )
-            )
-            return
-        }
-
         await loadProfilesAndCatalogFromDrive()
     }
 
@@ -277,22 +191,6 @@ final class AppViewModel {
             ? "\(transactions[0].merchant) • \(formattedAmount)"
             : "\(transactions.count) transactions • \(formattedAmount)"
 
-        if isDemoMode {
-            let existing = demoTransactionsByProfileId[targetProfile.id] ?? []
-            demoTransactionsByProfileId[targetProfile.id] = MobileTransactionsInbox.merge(
-                existing: existing,
-                incoming: transactions
-            )
-            showToast(
-                ToastBanner(
-                    title: "Saved to \(targetProfile.name)",
-                    subtitle: summarySubtitle,
-                    isSuccess: true
-                )
-            )
-            return
-        }
-
         do {
             let accessToken = try await authService.validAccessToken()
             let targetFolderId = try await resolveFolderId(accessToken: accessToken)
@@ -314,14 +212,14 @@ final class AppViewModel {
                     isSuccess: true
                 )
             )
-        } catch let urlError as URLError {
+        } catch is URLError {
             // Network unavailable: queue strictly under targetProfile.id so it never leaks to another profile.
             let queued = storage.enqueueOfflineTransactions(transactions, forProfileId: targetProfile.id)
             offlineQueuesByProfileId[targetProfile.id] = queued
             showToast(
                 ToastBanner(
-                    title: "Saved Offline (\(targetProfile.name))",
-                    subtitle: "\(summarySubtitle) • \(urlError.localizedDescription)",
+                    title: "Saved Offline",
+                    subtitle: "Will sync to \(targetProfile.name) when online",
                     isSuccess: true
                 )
             )
@@ -329,11 +227,9 @@ final class AppViewModel {
     }
 
     func signOut() {
-        if !isDemoMode {
-            authService.signOut()
-            storage.clearAll()
-        }
-        isDemoMode = false
+        authService.signOut()
+        storage.clearAll()
+
         currentUser = nil
         folderId = nil
         profiles = [.defaultPrimary]
@@ -341,7 +237,6 @@ final class AppViewModel {
         catalogsByProfileId = [:]
         remoteInboxCountsByProfileId = [:]
         offlineQueuesByProfileId = [:]
-        demoTransactionsByProfileId = [:]
 
         isShowingAddTransaction = false
         isShowingReceiptScanner = false
@@ -380,11 +275,11 @@ final class AppViewModel {
 
     private func performDriveSync() async {
         do {
-            loadingStepText = "Authorizing Google Drive..."
+            loadingStepText = "Connecting to Google Drive…"
             let accessToken = try await authService.validAccessToken()
             let resolvedFolderId = try await resolveFolderId(accessToken: accessToken)
 
-            loadingStepText = "Loading profiles.json..."
+            loadingStepText = "Loading your profiles…"
             let fetchedProfiles = try await driveService.fetchProfiles(
                 folderId: resolvedFolderId,
                 accessToken: accessToken
@@ -410,7 +305,7 @@ final class AppViewModel {
                 accessToken: accessToken
             )
         } catch {
-            presentError(title: "Drive Sync Error", error: error)
+            presentError(title: "Sync Unavailable", error: error)
         }
     }
 
@@ -433,7 +328,7 @@ final class AppViewModel {
             )
         } catch {
             if catalogsByProfileId[activeProfile.id] == nil {
-                presentError(title: "Profile Sync Error", error: error)
+                presentError(title: "Sync Unavailable", error: error)
             }
         }
     }
@@ -443,7 +338,7 @@ final class AppViewModel {
         folderId: String,
         accessToken: String
     ) async throws {
-        loadingStepText = "Downloading \(profile.mobileCatalogFileName)..."
+        loadingStepText = "Syncing accounts & categories…"
         let fetchedCatalog = try await driveService.fetchCatalog(
             for: profile,
             folderId: folderId,
@@ -452,7 +347,7 @@ final class AppViewModel {
         catalogsByProfileId[profile.id] = fetchedCatalog
         storage.saveCachedCatalog(fetchedCatalog, forProfileId: profile.id)
 
-        loadingStepText = "Checking \(profile.mobileInboxFileName)..."
+        loadingStepText = "Syncing pending transactions…"
         remoteInboxCountsByProfileId[profile.id] = (try? await driveService.fetchPendingTransactionsCount(
             fileName: profile.mobileInboxFileName,
             folderId: folderId,
@@ -467,7 +362,7 @@ final class AppViewModel {
                 // Profile was deleted in Web App; do not upload its orphaned queue to another profile.
                 continue
             }
-            loadingStepText = "Syncing \(queuedTransactions.count) queued for \(targetProfile.name)..."
+            loadingStepText = "Syncing \(queuedTransactions.count) queued for \(targetProfile.name)…"
             do {
                 let updated = try await driveService.appendTransactions(
                     queuedTransactions,
@@ -488,7 +383,7 @@ final class AppViewModel {
         if let existingFolderId = folderId {
             return existingFolderId
         }
-        loadingStepText = "Locating PersonalFinanceApp folder..."
+        loadingStepText = "Connecting to Google Drive…"
         let resolved = try await driveService.locatePersonalFinanceFolderId(accessToken: accessToken)
         folderId = resolved
         return resolved
@@ -502,6 +397,7 @@ final class AppViewModel {
     }
 }
 
+#if DEBUG
 // MARK: - SwiftUI Preview Helper
 
 extension AppViewModel {
@@ -533,3 +429,4 @@ extension AppViewModel {
         return vm
     }
 }
+#endif

@@ -12,12 +12,9 @@ struct HomeView: View {
 
                     if let catalog = viewModel.catalog {
                         syncStatusCard(catalog: catalog)
-                        aiCaptureSection
+                        quickCaptureSection
                         summaryMetricsGrid(catalog: catalog)
                         accountsPreviewSection(catalog: catalog)
-                        if viewModel.isDemoMode {
-                            demoInboxPreviewSection
-                        }
                     }
                 }
                 .padding(.horizontal, 20)
@@ -128,20 +125,16 @@ struct HomeView: View {
                 }
             }
             .confirmationDialog(
-                viewModel.isDemoMode ? "Exit Demo Mode?" : "Sign out of Google?",
+                "Sign out of Google?",
                 isPresented: $isConfirmingSignOut,
                 titleVisibility: .visible
             ) {
-                Button(viewModel.isDemoMode ? "Exit Demo Mode" : "Sign Out", role: .destructive) {
+                Button("Sign Out", role: .destructive) {
                     viewModel.signOut()
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text(
-                    viewModel.isDemoMode
-                        ? "You can re-enter Demo Mode or sign in with Google anytime."
-                        : "You can sign back in anytime to sync your PersonalFinanceApp catalog."
-                )
+                Text("You can sign back in anytime to access your synced profiles.")
             }
             .alert(item: $viewModel.activeAlert) { alert in
                 Alert(
@@ -177,7 +170,7 @@ struct HomeView: View {
                     Circle()
                         .fill(Color(hex: viewModel.activeProfile.displayColorHex))
                         .frame(width: 9, height: 9)
-                    Text(viewModel.isDemoMode ? "\(viewModel.activeProfile.name) (Demo)" : viewModel.activeProfile.name)
+                    Text(viewModel.activeProfile.name)
                         .font(.subheadline.weight(.semibold))
                 }
 
@@ -195,6 +188,16 @@ struct HomeView: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
+                    Text("Google Drive")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Label("Synced", systemImage: "checkmark.circle.fill")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(FinanceTheme.emeraldAccent)
+                }
+
+                HStack {
                     Text("Last Updated")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -202,33 +205,13 @@ struct HomeView: View {
                     Text(catalog.formattedUpdatedAt)
                         .font(.caption.weight(.medium))
                 }
-
-                HStack {
-                    Text("Catalog File")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Text(viewModel.activeProfile.mobileCatalogFileName)
-                        .font(.caption.weight(.medium))
-                        .lineLimit(1)
-                }
-
-                HStack {
-                    Text("Target Inbox")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Text(viewModel.activeProfile.mobileInboxFileName)
-                        .font(.caption.weight(.medium))
-                        .lineLimit(1)
-                }
             }
 
             if !viewModel.activeOfflineQueue.isEmpty {
                 HStack(spacing: 8) {
                     Image(systemName: "icloud.slash.fill")
                         .foregroundStyle(.orange)
-                    Text("\(viewModel.activeOfflineQueue.count) transaction(s) queued offline for this profile")
+                    Text("\(viewModel.activeOfflineQueue.count) waiting to upload — tap Sync Now")
                         .font(.caption.weight(.medium))
                         .foregroundStyle(.orange)
                 }
@@ -245,7 +228,7 @@ struct HomeView: View {
                     } else {
                         Image(systemName: "arrow.triangle.2.circlepath")
                     }
-                    Text(viewModel.isBusy ? (viewModel.loadingStepText ?? "Refreshing...") : "Refresh Profiles & Catalog")
+                    Text(viewModel.isBusy ? (viewModel.loadingStepText ?? "Syncing…") : "Sync Now")
                         .font(.subheadline.weight(.semibold))
                 }
                 .frame(maxWidth: .infinity)
@@ -263,9 +246,9 @@ struct HomeView: View {
         }
     }
 
-    private var aiCaptureSection: some View {
+    private var quickCaptureSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("On-Device AI Capture")
+            Text("Quick Capture")
                 .font(.headline)
 
             HStack(spacing: 12) {
@@ -281,10 +264,10 @@ struct HomeView: View {
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(FinanceTheme.emeraldAccent)
                         }
-                        Text("Scan Bill")
+                        Text("Scan Receipt")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.primary)
-                        Text("Photo → Split or Merge")
+                        Text("Snap a bill or photo")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
@@ -306,10 +289,10 @@ struct HomeView: View {
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(FinanceTheme.skyAccent)
                         }
-                        Text("Voice & AI")
+                        Text("Voice & Text")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.primary)
-                        Text("Speak → Translate JSON")
+                        Text("Speak or type naturally")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
@@ -337,7 +320,7 @@ struct HomeView: View {
                 tint: FinanceTheme.emeraldAccent
             )
             MetricCard(
-                title: "Inbox",
+                title: "Pending",
                 value: "\(viewModel.pendingInboxCount)",
                 icon: "tray.full.fill",
                 tint: .indigo
@@ -388,44 +371,7 @@ struct HomeView: View {
         }
     }
 
-    private var demoInboxPreviewSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Generated \(viewModel.activeProfile.mobileInboxFileName)")
-                    .font(.headline)
-                    .lineLimit(1)
-
-                Spacer()
-
-                Text("\(viewModel.activeDemoTransactions.count)")
-                    .font(.caption.weight(.bold).monospacedDigit())
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 4)
-                    .background(FinanceTheme.emeraldAccent.opacity(0.15), in: Capsule())
-                    .foregroundStyle(FinanceTheme.emeraldAccent)
-            }
-
-            if viewModel.activeDemoTransactions.isEmpty {
-                Text("Tap 'Add Transaction' below to test generating inbox JSON payloads for \(viewModel.activeProfile.name).")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(14)
-                    .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            } else {
-                ScrollView(.horizontal, showsIndicators: true) {
-                    Text(viewModel.demoInboxJSONPreview)
-                        .font(.system(.caption, design: .monospaced))
-                        .textSelection(.enabled)
-                        .padding(14)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            }
-        }
-    }
-
-    /// Bottom-anchored CTA for natural one-handed thumb reachability on iPhone 17 Pro Max.
+    /// Bottom-anchored CTA for natural one-handed thumb reachability on iPhone.
     private var addTransactionBottomBar: some View {
         VStack(spacing: 0) {
             Button {
@@ -485,6 +431,8 @@ private struct MetricCard: View {
     }
 }
 
+#if DEBUG
 #Preview {
     HomeView(viewModel: .previewAuthenticated)
 }
+#endif

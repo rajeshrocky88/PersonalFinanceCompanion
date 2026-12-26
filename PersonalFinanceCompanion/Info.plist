@@ -16,12 +16,12 @@
 				</dict>
 			</array>
 		<key>NSCameraUsageDescription</key>
-		<string>Scan bills and receipts on-device to extract and categorize items automatically.</string>
+		<string>Scan receipts and bills to automatically capture transaction details.</string>
 		<key>NSMicrophoneUsageDescription</key>
-		<string>Record spoken transactions so on-device AI can convert them into structured JSON.</string>
+		<string>Speak your transactions to automatically fill in amount, merchant, account, and category.</string>
 		<key>NSSpeechRecognitionUsageDescription</key>
-		<string>Transcribe your voice on-device for natural-language transaction logging.</string>
+		<string>Transcribe your spoken transactions privately on your iPhone.</string>
 		<key>NSPhotoLibraryUsageDescription</key>
-		<string>Select receipt images or screenshots to extract transaction items on-device.</string>
+		<string>Choose receipt photos from your library to capture transaction details.</string>
 		</dict>
 	</plist>

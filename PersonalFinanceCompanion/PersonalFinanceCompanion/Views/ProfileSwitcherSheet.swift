@@ -31,17 +31,18 @@ struct ProfileSwitcherSheet: View {
                                             .foregroundStyle(Color(hex: profile.displayColorHex))
                                     }
 
-                                    Text(profile.mobileInboxFileName)
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
+                                    if profile.id == viewModel.activeProfile.id {
+                                        Text("Active profile")
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                    }
                                 }
 
                                 Spacer()
 
                                 let queued = viewModel.offlineQueuesByProfileId[profile.id]?.count ?? 0
                                 if queued > 0 {
-                                    Text("\(queued) queued")
+                                    Text("\(queued) waiting")
                                         .font(.caption2.weight(.semibold))
                                         .padding(.horizontal, 7)
                                         .padding(.vertical, 3)
@@ -59,9 +60,9 @@ struct ProfileSwitcherSheet: View {
                         }
                     }
                 } header: {
-                    Text("Synced Profiles")
+                    Text("Your Profiles")
                 } footer: {
-                    Text("Profiles are managed in the Web App. Switching profiles keeps accounts, categories, currency, and inbox files completely isolated.")
+                    Text("Profiles are managed in your web app. Each profile keeps its own accounts, categories, and currency separate.")
                 }
 
                 Section {
@@ -69,7 +70,7 @@ struct ProfileSwitcherSheet: View {
                         Task { await viewModel.refreshProfilesAndCatalog() }
                     } label: {
                         HStack {
-                            Label("Refresh Profiles from Drive", systemImage: "arrow.triangle.2.circlepath")
+                            Label("Refresh Profiles", systemImage: "arrow.triangle.2.circlepath")
                             Spacer()
                             if viewModel.isBusy {
                                 ProgressView()
@@ -94,6 +95,8 @@ struct ProfileSwitcherSheet: View {
     }
 }
 
+#if DEBUG
 #Preview {
     ProfileSwitcherSheet(viewModel: .previewAuthenticated)
 }
+#endif
