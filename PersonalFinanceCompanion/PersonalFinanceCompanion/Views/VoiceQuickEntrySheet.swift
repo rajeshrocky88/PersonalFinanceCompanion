@@ -4,6 +4,7 @@ struct VoiceQuickEntrySheet: View {
     @Environment(\.dismiss) private var dismiss
 
     let catalog: MobileCatalog
+    var profile: FinanceProfile = .defaultPrimary
     let onSaveTransaction: @MainActor (MobileTransaction) async throws -> Void
     let onEditInForm: @MainActor (NaturalLanguageTransactionDraft) -> Void
 
@@ -20,6 +21,18 @@ struct VoiceQuickEntrySheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
+                    HStack(spacing: 8) {
+                        Circle()
+                            .fill(Color(hex: profile.displayColorHex))
+                            .frame(width: 9, height: 9)
+                        Text("Logging in \(profile.name) (\(catalog.currencySymbol) \(catalog.currency.uppercased()))")
+                            .font(.caption.weight(.semibold))
+                        Spacer()
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(Color(hex: profile.displayColorHex).opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+
                     voiceInputCard
                     exampleChipsSection
 
@@ -202,7 +215,7 @@ struct VoiceQuickEntrySheet: View {
 
             VStack(spacing: 8) {
                 summaryRow("Merchant", draft.merchant)
-                summaryRow("Amount", "\(catalog.currencySymbol)\(String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), draft.amount))")
+                summaryRow("Amount", catalog.formatAmount(draft.amount))
                 summaryRow("Date", TransactionDateFormatter.string(from: draft.date))
                 if let account = catalog.accounts.first(where: { $0.id == draft.accountId }) {
                     summaryRow("Account", account.displayLabel)

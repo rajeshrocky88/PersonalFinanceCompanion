@@ -7,6 +7,7 @@ struct AddTransactionView: View {
     @State private var saveSuccessCounter: Int = 0
     @FocusState private var focusedField: Field?
 
+    private let profile: FinanceProfile
     private let onSave: @MainActor (MobileTransaction) async throws -> Void
 
     private enum Field: Hashable {
@@ -17,16 +18,19 @@ struct AddTransactionView: View {
 
     init(
         catalog: MobileCatalog,
+        profile: FinanceProfile = .defaultPrimary,
         initialDraft: NaturalLanguageTransactionDraft? = nil,
         onSave: @escaping @MainActor (MobileTransaction) async throws -> Void
     ) {
         _formViewModel = State(initialValue: AddTransactionViewModel(catalog: catalog, initialDraft: initialDraft))
+        self.profile = profile
         self.onSave = onSave
     }
 
     var body: some View {
         NavigationStack {
             Form {
+                profileGuardrailSection
                 transactionTypeSection
                 commonDetailsSection
                 conditionalDetailsSection
@@ -104,6 +108,23 @@ struct AddTransactionView: View {
 
     // MARK: - Form Sections
 
+    private var profileGuardrailSection: some View {
+        Section {
+            HStack(spacing: 10) {
+                Circle()
+                    .fill(Color(hex: profile.displayColorHex))
+                    .frame(width: 10, height: 10)
+
+                Text("Logging in \(profile.name) (\(formViewModel.currencySymbol) \(formViewModel.catalog.currency.uppercased()))")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+
+                Spacer()
+            }
+            .listRowBackground(Color(hex: profile.displayColorHex).opacity(0.10))
+        }
+    }
+
     private var transactionTypeSection: some View {
         Section {
             Picker("Transaction Type", selection: $formViewModel.type) {
@@ -160,7 +181,11 @@ struct AddTransactionView: View {
         } header: {
             Text("Transaction Details")
         } footer: {
-            Text("Recorded as \(formViewModel.formattedDate) in \(formViewModel.catalog.currency.uppercased()).")
+            if let amount = formViewModel.parsedAmount {
+                Text("\(formViewModel.catalog.formatAmount(amount)) • Recorded as \(formViewModel.formattedDate)")
+            } else {
+                Text("Recorded as \(formViewModel.formattedDate) in \(formViewModel.catalog.currency.uppercased()).")
+            }
         }
     }
 

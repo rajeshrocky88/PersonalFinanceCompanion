@@ -4,18 +4,55 @@ import Foundation
 
 protocol GoogleDriveServicing: Sendable {
     func locatePersonalFinanceFolderId(accessToken: String) async throws -> String
-    func fetchMobileCatalog(folderId: String, accessToken: String) async throws -> MobileCatalog
-    func fetchPendingTransactionsCount(folderId: String, accessToken: String) async throws -> Int
+    func fetchProfiles(folderId: String, accessToken: String) async throws -> [FinanceProfile]
+    func fetchCatalog(for profile: FinanceProfile, folderId: String, accessToken: String) async throws -> MobileCatalog
+    func fetchPendingTransactionsCount(fileName: String, folderId: String, accessToken: String) async throws -> Int
+    func appendTransactions(
+        _ transactions: [MobileTransaction],
+        fileName: String,
+        folderId: String,
+        accessToken: String
+    ) async throws -> MobileTransactionsInbox
+}
+
+extension GoogleDriveServicing {
+    func fetchMobileCatalog(folderId: String, accessToken: String) async throws -> MobileCatalog {
+        try await fetchCatalog(for: .defaultPrimary, folderId: folderId, accessToken: accessToken)
+    }
+
+    func fetchPendingTransactionsCount(folderId: String, accessToken: String) async throws -> Int {
+        try await fetchPendingTransactionsCount(
+            fileName: FinanceProfile.defaultPrimary.mobileInboxFileName,
+            folderId: folderId,
+            accessToken: accessToken
+        )
+    }
+
     func appendTransaction(
         _ transaction: MobileTransaction,
         folderId: String,
         accessToken: String
-    ) async throws -> MobileTransactionsInbox
+    ) async throws -> MobileTransactionsInbox {
+        try await appendTransactions(
+            [transaction],
+            fileName: FinanceProfile.defaultPrimary.mobileInboxFileName,
+            folderId: folderId,
+            accessToken: accessToken
+        )
+    }
+
     func appendTransactions(
         _ transactions: [MobileTransaction],
         folderId: String,
         accessToken: String
-    ) async throws -> MobileTransactionsInbox
+    ) async throws -> MobileTransactionsInbox {
+        try await appendTransactions(
+            transactions,
+            fileName: FinanceProfile.defaultPrimary.mobileInboxFileName,
+            folderId: folderId,
+            accessToken: accessToken
+        )
+    }
 }
 
 enum GoogleDriveError: LocalizedError, Equatable, Sendable {
@@ -39,9 +76,9 @@ enum GoogleDriveError: LocalizedError, Equatable, Sendable {
         case .forbidden(let message):
             return "Google Drive access denied: \(message)"
         case .invalidCatalogData(let details):
-            return "The mobile_catalog.json file could not be read: \(details)"
+            return "The catalog file could not be read: \(details)"
         case .invalidTransactionsData(let details):
-            return "Existing mobile_transactions.json is malformed and cannot be safely appended: \(details)"
+            return "Existing inbox file is malformed and cannot be safely merged: \(details)"
         case .httpError(let statusCode, let message):
             return "Google Drive request failed (HTTP \(statusCode)): \(message)"
         case .invalidResponse:
@@ -54,6 +91,7 @@ enum GoogleDriveError: LocalizedError, Equatable, Sendable {
 
 struct GoogleDriveService: GoogleDriveServicing, Sendable {
     static let folderName = "PersonalFinanceApp"
+    static let profilesFileName = "profiles.json"
     static let catalogFileName = "mobile_catalog.json"
     static let transactionsFileName = "mobile_transactions.json"
 
@@ -84,25 +122,70 @@ struct GoogleDriveService: GoogleDriveServicing, Sendable {
         throw GoogleDriveError.folderNotFound(Self.folderName)
     }
 
-    func fetchMobileCatalog(folderId: String, accessToken: String) async throws -> MobileCatalog {
-        let escapedCatalog = escapeDriveQueryLiteral(Self.catalogFileName)
-        let escapedFolderId = escapeDriveQueryLiteral(folderId)
-        let query = "name = '\(escapedCatalog)' and '\(escapedFolderId)' in parents and trashed = false"
-
-        guard let catalogFile = try await findFirstFile(query: query, accessToken: accessToken) else {
-            throw GoogleDriveError.catalogNotFound(Self.catalogFileName)
+    func fetchProfiles(folderId: String, accessToken: String) async throws -> [FinanceProfile] {
+        guard let profilesFile = try await findFile(named: Self.profilesFileName, folderId: folderId, accessToken: accessToken) else {
+            // Backward compatibility: single-profile Drive setup without profiles.json
+            return [.defaultPrimary]
         }
 
-        let data = try await downloadFileMedia(fileId: catalogFile.id, accessToken: accessToken)
+        let data = try await downloadFileMedia(fileId: profilesFile.id, accessToken: accessToken)
+        let manifest: ProfilesManifest
         do {
-            return try JSONDecoder().decode(MobileCatalog.self, from: data)
+            manifest = try JSONDecoder().decode(ProfilesManifest.self, from: data)
         } catch {
-            throw GoogleDriveError.invalidCatalogData(error.localizedDescription)
+            throw GoogleDriveError.invalidCatalogData("profiles.json: \(error.localizedDescription)")
         }
+
+        let activeProfiles = manifest.profiles.filter { !$0.isDeleted }
+        return activeProfiles.isEmpty ? [.defaultPrimary] : activeProfiles
     }
 
-    func fetchPendingTransactionsCount(folderId: String, accessToken: String) async throws -> Int {
-        guard let existingFile = try await findTransactionsFile(folderId: folderId, accessToken: accessToken) else {
+    func fetchCatalog(
+        for profile: FinanceProfile,
+        folderId: String,
+        accessToken: String
+    ) async throws -> MobileCatalog {
+        if let catalogFile = try await findFile(
+            named: profile.mobileCatalogFileName,
+            folderId: folderId,
+            accessToken: accessToken
+        ) {
+            let data = try await downloadFileMedia(fileId: catalogFile.id, accessToken: accessToken)
+            do {
+                return try JSONDecoder().decode(MobileCatalog.self, from: data)
+            } catch {
+                throw GoogleDriveError.invalidCatalogData("\(profile.mobileCatalogFileName): \(error.localizedDescription)")
+            }
+        }
+
+        // Fallback: read-only extraction from the active profile's main web-app database file
+        if let dbFile = try await findFile(
+            named: profile.dataFileName,
+            folderId: folderId,
+            accessToken: accessToken
+        ) {
+            let data = try await downloadFileMedia(fileId: dbFile.id, accessToken: accessToken)
+            do {
+                let db = try JSONDecoder().decode(WebAppFinanceDatabase.self, from: data)
+                return db.toMobileCatalog(for: profile)
+            } catch {
+                throw GoogleDriveError.invalidCatalogData("\(profile.dataFileName): \(error.localizedDescription)")
+            }
+        }
+
+        throw GoogleDriveError.catalogNotFound(profile.mobileCatalogFileName)
+    }
+
+    func fetchPendingTransactionsCount(
+        fileName: String,
+        folderId: String,
+        accessToken: String
+    ) async throws -> Int {
+        guard let existingFile = try await findFile(
+            named: fileName,
+            folderId: folderId,
+            accessToken: accessToken
+        ) else {
             return 0
         }
 
@@ -111,21 +194,14 @@ struct GoogleDriveService: GoogleDriveServicing, Sendable {
         return inbox.transactions.count
     }
 
-    func appendTransaction(
-        _ transaction: MobileTransaction,
-        folderId: String,
-        accessToken: String
-    ) async throws -> MobileTransactionsInbox {
-        try await appendTransactions([transaction], folderId: folderId, accessToken: accessToken)
-    }
-
     func appendTransactions(
         _ transactions: [MobileTransaction],
+        fileName: String,
         folderId: String,
         accessToken: String
     ) async throws -> MobileTransactionsInbox {
         if transactions.isEmpty {
-            if let existingFile = try await findTransactionsFile(folderId: folderId, accessToken: accessToken) {
+            if let existingFile = try await findFile(named: fileName, folderId: folderId, accessToken: accessToken) {
                 let existingData = try await downloadFileMedia(fileId: existingFile.id, accessToken: accessToken)
                 return try decodeTransactionsInbox(from: existingData)
             }
@@ -134,11 +210,21 @@ struct GoogleDriveService: GoogleDriveServicing, Sendable {
 
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .withoutEscapingSlashes]
+        let nowISO = ISO8601DateFormatter().string(from: Date())
 
-        if let existingFile = try await findTransactionsFile(folderId: folderId, accessToken: accessToken) {
+        if let existingFile = try await findFile(named: fileName, folderId: folderId, accessToken: accessToken) {
             let existingData = try await downloadFileMedia(fileId: existingFile.id, accessToken: accessToken)
             let existingInbox = try decodeTransactionsInbox(from: existingData)
-            let updatedInbox = MobileTransactionsInbox(transactions: existingInbox.transactions + transactions)
+            let merged = MobileTransactionsInbox.merge(
+                existing: existingInbox.transactions,
+                incoming: transactions
+            )
+            let updatedInbox = MobileTransactionsInbox(
+                schemaVersion: "1.0.0",
+                source: "mobile",
+                updatedAt: nowISO,
+                transactions: merged
+            )
             let payload = try encoder.encode(updatedInbox)
 
             try await updateFileMedia(
@@ -148,11 +234,17 @@ struct GoogleDriveService: GoogleDriveServicing, Sendable {
             )
             return updatedInbox
         } else {
-            let newInbox = MobileTransactionsInbox(transactions: transactions)
+            let deduped = MobileTransactionsInbox.merge(existing: [], incoming: transactions)
+            let newInbox = MobileTransactionsInbox(
+                schemaVersion: "1.0.0",
+                source: "mobile",
+                updatedAt: nowISO,
+                transactions: deduped
+            )
             let payload = try encoder.encode(newInbox)
 
             try await createMultipartJSONFile(
-                fileName: Self.transactionsFileName,
+                fileName: fileName,
                 parentFolderId: folderId,
                 jsonData: payload,
                 accessToken: accessToken
@@ -163,8 +255,8 @@ struct GoogleDriveService: GoogleDriveServicing, Sendable {
 
     // MARK: - Private Drive API Helpers
 
-    private func findTransactionsFile(folderId: String, accessToken: String) async throws -> DriveFileItem? {
-        let escapedName = escapeDriveQueryLiteral(Self.transactionsFileName)
+    private func findFile(named fileName: String, folderId: String, accessToken: String) async throws -> DriveFileItem? {
+        let escapedName = escapeDriveQueryLiteral(fileName)
         let escapedFolderId = escapeDriveQueryLiteral(folderId)
         let query = "name = '\(escapedName)' and '\(escapedFolderId)' in parents and trashed = false"
         return try await findFirstFile(query: query, accessToken: accessToken)
@@ -376,31 +468,32 @@ private extension Data {
 // MARK: - SwiftUI Preview Mock
 
 struct MockGoogleDriveService: GoogleDriveServicing, Sendable {
-    var catalog: MobileCatalog = .sample
+    var profiles: [FinanceProfile] = [.sampleUS, .sampleIndia]
+    var catalogsByProfileId: [String: MobileCatalog] = [
+        FinanceProfile.sampleUS.id: .sample,
+        FinanceProfile.sampleIndia.id: .sampleIndia
+    ]
     var pendingCount: Int = 2
 
     func locatePersonalFinanceFolderId(accessToken: String) async throws -> String {
         "preview-folder-id"
     }
 
-    func fetchMobileCatalog(folderId: String, accessToken: String) async throws -> MobileCatalog {
-        catalog
+    func fetchProfiles(folderId: String, accessToken: String) async throws -> [FinanceProfile] {
+        profiles
     }
 
-    func fetchPendingTransactionsCount(folderId: String, accessToken: String) async throws -> Int {
+    func fetchCatalog(for profile: FinanceProfile, folderId: String, accessToken: String) async throws -> MobileCatalog {
+        catalogsByProfileId[profile.id] ?? .sample
+    }
+
+    func fetchPendingTransactionsCount(fileName: String, folderId: String, accessToken: String) async throws -> Int {
         pendingCount
-    }
-
-    func appendTransaction(
-        _ transaction: MobileTransaction,
-        folderId: String,
-        accessToken: String
-    ) async throws -> MobileTransactionsInbox {
-        try await appendTransactions([transaction], folderId: folderId, accessToken: accessToken)
     }
 
     func appendTransactions(
         _ transactions: [MobileTransaction],
+        fileName: String,
         folderId: String,
         accessToken: String
     ) async throws -> MobileTransactionsInbox {

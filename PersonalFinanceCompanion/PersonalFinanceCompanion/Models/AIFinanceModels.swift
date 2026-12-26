@@ -309,18 +309,16 @@ enum ReceiptSplitCalculator {
         guard effectiveTotal > 0 else { return [] }
 
         let groups = computeGroups(items: draft.items, effectiveTotal: effectiveTotal)
-        let symbol = catalog.currencySymbol
-        let totalFormatted = String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), effectiveTotal)
+        let totalFormatted = catalog.formatAmount(effectiveTotal)
 
         if mode == .splitByCategory, groups.count > 1 {
             let validGroups = groups.filter { $0.finalAmount > 0 }
             return validGroups.enumerated().map { index, group in
                 let itemSummary = group.items.prefix(4).map { item in
-                    let p = String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), item.amount)
-                    return "\(item.name) \(symbol)\(p)"
+                    "\(item.name) \(catalog.formatAmount(item.amount))"
                 }.joined(separator: ", ")
                 let extraSuffix = group.items.count > 4 ? " +\(group.items.count - 4) more" : ""
-                let note = "Split \(index + 1)/\(validGroups.count) (bill \(symbol)\(totalFormatted)): \(itemSummary)\(extraSuffix)"
+                let note = "Split \(index + 1)/\(validGroups.count) (bill \(totalFormatted)): \(itemSummary)\(extraSuffix)"
 
                 return MobileTransaction(
                     id: UUID().uuidString.lowercased(),
@@ -358,8 +356,7 @@ enum ReceiptSplitCalculator {
         let note: String? = {
             guard !allValidItems.isEmpty else { return nil }
             let preview = allValidItems.prefix(5).map { item in
-                let p = String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), item.amount)
-                return "\(item.name) \(symbol)\(p)"
+                "\(item.name) \(catalog.formatAmount(item.amount))"
             }.joined(separator: ", ")
             let suffix = allValidItems.count > 5 ? " +\(allValidItems.count - 5) more" : ""
             return "Items: \(preview)\(suffix)"

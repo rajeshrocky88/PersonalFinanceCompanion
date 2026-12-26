@@ -6,6 +6,7 @@ struct ReceiptScannerSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     let catalog: MobileCatalog
+    var profile: FinanceProfile = .defaultPrimary
     let onSaveTransactions: @MainActor ([MobileTransaction]) async throws -> Void
 
     @State private var aiService = OnDeviceAIService()
@@ -172,6 +173,16 @@ struct ReceiptScannerSheet: View {
 
         Form {
             Section {
+                HStack(spacing: 8) {
+                    Circle()
+                        .fill(Color(hex: profile.displayColorHex))
+                        .frame(width: 9, height: 9)
+                    Text("Logging in \(profile.name) (\(catalog.currencySymbol) \(catalog.currency.uppercased()))")
+                        .font(.caption.weight(.semibold))
+                    Spacer()
+                }
+                .listRowBackground(Color(hex: profile.displayColorHex).opacity(0.10))
+
                 HStack {
                     Label(draft.engineBadge, systemImage: "cpu.fill")
                         .font(.caption.weight(.semibold))
@@ -409,8 +420,7 @@ struct ReceiptScannerSheet: View {
     }
 
     private func formatCurrency(_ amount: Double) -> String {
-        let formatted = String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), amount)
-        return "\(catalog.currencySymbol)\(formatted)"
+        catalog.formatAmount(amount)
     }
 
     private func prettyJSON(for transactions: [MobileTransaction]) -> String {

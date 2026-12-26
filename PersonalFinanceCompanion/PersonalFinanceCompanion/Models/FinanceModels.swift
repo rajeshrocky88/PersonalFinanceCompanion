@@ -1,16 +1,29 @@
 import Foundation
 
-// MARK: - Catalog Models (mobile_catalog.json)
+// MARK: - Native Currency & Locale Formatting
 
-struct MobileCatalog: Codable, Equatable, Sendable {
-    let schemaVersion: String
-    let updatedAt: String
-    let currency: String
-    let accounts: [CatalogAccount]
-    let categories: [CatalogCategory]
+nonisolated enum CurrencyFormatterHelper {
+    static func locale(for currencyCode: String) -> Locale {
+        switch currencyCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() {
+        case "INR":
+            return Locale(identifier: "en_IN")
+        case "USD":
+            return Locale(identifier: "en_US")
+        case "GBP":
+            return Locale(identifier: "en_GB")
+        case "EUR":
+            return Locale(identifier: "en_IE")
+        case "CAD":
+            return Locale(identifier: "en_CA")
+        case "AUD":
+            return Locale(identifier: "en_AU")
+        default:
+            return Locale(identifier: "en_US")
+        }
+    }
 
-    var currencySymbol: String {
-        let upper = currency.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+    static func symbol(for currencyCode: String) -> String {
+        let upper = currencyCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         switch upper {
         case "USD": return "$"
         case "EUR": return "€"
@@ -29,6 +42,192 @@ struct MobileCatalog: Codable, Equatable, Sendable {
             }
             return upper.isEmpty ? "$" : upper
         }
+    }
+
+    static func format(_ amount: Double, currencyCode: String) -> String {
+        let upper = currencyCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .currency
+        formatter.locale = locale(for: upper)
+        formatter.currencyCode = upper.isEmpty ? "USD" : upper
+        formatter.currencySymbol = symbol(for: upper)
+        formatter.minimumFractionDigits = 2
+        formatter.maximumFractionDigits = 2
+
+        let raw = formatter.string(from: NSNumber(value: amount))
+            ?? "\(symbol(for: upper))\(String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), amount))"
+
+        return raw
+            .replacingOccurrences(of: "\u{00A0}", with: "")
+            .replacingOccurrences(of: "\u{202F}", with: "")
+    }
+}
+
+// MARK: - Multi-Profile Manifest Models (profiles.json)
+
+struct ProfilesManifest: Codable, Equatable, Sendable {
+    let schemaVersion: String
+    let profiles: [FinanceProfile]
+
+    init(schemaVersion: String = "1.0.0", profiles: [FinanceProfile]) {
+        self.schemaVersion = schemaVersion
+        self.profiles = profiles
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = try container.decodeIfPresent(String.self, forKey: .schemaVersion) ?? "1.0.0"
+        profiles = try container.decodeIfPresent([FinanceProfile].self, forKey: .profiles) ?? []
+    }
+}
+
+struct FinanceProfile: Identifiable, Hashable, Codable, Equatable, Sendable {
+    let id: String
+    let name: String
+    let currency: String
+    let color: String?
+    let dataFileName: String
+    let mobileCatalogFileName: String
+    let mobileInboxFileName: String
+    let createdAt: String?
+    let updatedAt: String?
+    let isDeleted: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case name
+        case currency
+        case color
+        case dataFileName
+        case mobileCatalogFileName
+        case mobileInboxFileName
+        case createdAt
+        case updatedAt
+        case isDeleted
+    }
+
+    init(
+        id: String,
+        name: String,
+        currency: String,
+        color: String? = "#2563EB",
+        dataFileName: String,
+        mobileCatalogFileName: String,
+        mobileInboxFileName: String,
+        createdAt: String? = nil,
+        updatedAt: String? = nil,
+        isDeleted: Bool = false
+    ) {
+        self.id = id
+        self.name = name
+        self.currency = currency
+        self.color = color
+        self.dataFileName = dataFileName
+        self.mobileCatalogFileName = mobileCatalogFileName
+        self.mobileInboxFileName = mobileInboxFileName
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+        self.isDeleted = isDeleted
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let decodedId = try container.decode(String.self, forKey: .id)
+        id = decodedId
+        name = try container.decode(String.self, forKey: .name)
+        currency = try container.decodeIfPresent(String.self, forKey: .currency) ?? "USD"
+        color = try container.decodeIfPresent(String.self, forKey: .color) ?? "#2563EB"
+        let suffix = decodedId == "default" ? "" : "_\(decodedId)"
+        dataFileName = try container.decodeIfPresent(String.self, forKey: .dataFileName)
+            ?? "finance_data\(suffix).json"
+        mobileCatalogFileName = try container.decodeIfPresent(String.self, forKey: .mobileCatalogFileName)
+            ?? "mobile_catalog\(suffix).json"
+        mobileInboxFileName = try container.decodeIfPresent(String.self, forKey: .mobileInboxFileName)
+            ?? "mobile_transactions\(suffix).json"
+        createdAt = try container.decodeIfPresent(String.self, forKey: .createdAt)
+        updatedAt = try container.decodeIfPresent(String.self, forKey: .updatedAt)
+        isDeleted = try container.decodeIfPresent(Bool.self, forKey: .isDeleted) ?? false
+    }
+
+    var displayColorHex: String {
+        let trimmed = (color ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "#2563EB" : trimmed
+    }
+
+    var currencySymbol: String {
+        CurrencyFormatterHelper.symbol(for: currency)
+    }
+
+    func formatAmount(_ amount: Double) -> String {
+        CurrencyFormatterHelper.format(amount, currencyCode: currency)
+    }
+
+    static let defaultPrimary = FinanceProfile(
+        id: "default",
+        name: "Primary",
+        currency: "USD",
+        color: "#2563EB",
+        dataFileName: "finance_data.json",
+        mobileCatalogFileName: "mobile_catalog.json",
+        mobileInboxFileName: "mobile_transactions.json"
+    )
+
+    static let sampleUS = FinanceProfile(
+        id: "default",
+        name: "US Finances",
+        currency: "USD",
+        color: "#2563EB",
+        dataFileName: "finance_data.json",
+        mobileCatalogFileName: "mobile_catalog.json",
+        mobileInboxFileName: "mobile_transactions.json"
+    )
+
+    static let sampleIndia = FinanceProfile(
+        id: "8b3f1c20-4a2e-4f10-9c12-123456789abc",
+        name: "India Finances",
+        currency: "INR",
+        color: "#10B981",
+        dataFileName: "finance_data_8b3f1c20-4a2e-4f10-9c12-123456789abc.json",
+        mobileCatalogFileName: "mobile_catalog_8b3f1c20-4a2e-4f10-9c12-123456789abc.json",
+        mobileInboxFileName: "mobile_transactions_8b3f1c20-4a2e-4f10-9c12-123456789abc.json"
+    )
+}
+
+// MARK: - Catalog Models (mobile_catalog*.json)
+
+struct MobileCatalog: Codable, Equatable, Sendable {
+    let schemaVersion: String
+    let updatedAt: String
+    let currency: String
+    let profileId: String?
+    let profileName: String?
+    let accounts: [CatalogAccount]
+    let categories: [CatalogCategory]
+
+    init(
+        schemaVersion: String,
+        updatedAt: String,
+        currency: String,
+        profileId: String? = nil,
+        profileName: String? = nil,
+        accounts: [CatalogAccount],
+        categories: [CatalogCategory]
+    ) {
+        self.schemaVersion = schemaVersion
+        self.updatedAt = updatedAt
+        self.currency = currency
+        self.profileId = profileId
+        self.profileName = profileName
+        self.accounts = accounts
+        self.categories = categories
+    }
+
+    var currencySymbol: String {
+        CurrencyFormatterHelper.symbol(for: currency)
+    }
+
+    func formatAmount(_ amount: Double) -> String {
+        CurrencyFormatterHelper.format(amount, currencyCode: currency)
     }
 
     var formattedUpdatedAt: String {
@@ -128,13 +327,88 @@ struct CatalogCategory: Identifiable, Hashable, Codable, Equatable, Sendable {
             return "wallet.bifold.fill"
         case "gift":
             return "gift.fill"
+        case "landmark":
+            return "building.columns.fill"
+        case "indian-rupee":
+            return "indianrupeesign.circle.fill"
         default:
             return "tag.fill"
         }
     }
 }
 
-// MARK: - Transaction Inbox Models (mobile_transactions.json)
+// MARK: - Read-Only Fallback Database Decoder (finance_data*.json)
+
+struct WebAppFinanceDatabase: Decodable, Sendable {
+    struct Metadata: Decodable, Sendable {
+        let schemaVersion: String?
+        let currency: String?
+        let updatedAt: String?
+    }
+
+    struct RawAccount: Decodable, Sendable {
+        let id: String
+        let name: String
+        let type: String
+        let institution: String?
+        let isDeleted: Bool?
+    }
+
+    struct RawCategory: Decodable, Sendable {
+        let id: String
+        let name: String
+        let type: String
+        let budgetGroup: String?
+        let color: String?
+        let icon: String?
+        let isDeleted: Bool?
+    }
+
+    let metadata: Metadata?
+    let schemaVersion: String?
+    let currency: String?
+    let updatedAt: String?
+    let accounts: [RawAccount]?
+    let categories: [RawCategory]?
+
+    func toMobileCatalog(for profile: FinanceProfile) -> MobileCatalog {
+        let activeAccounts = (accounts ?? [])
+            .filter { !($0.isDeleted ?? false) }
+            .map {
+                CatalogAccount(
+                    id: $0.id,
+                    name: $0.name,
+                    type: $0.type,
+                    institution: $0.institution
+                )
+            }
+
+        let activeCategories = (categories ?? [])
+            .filter { !($0.isDeleted ?? false) }
+            .map {
+                CatalogCategory(
+                    id: $0.id,
+                    name: $0.name,
+                    type: $0.type,
+                    budgetGroup: $0.budgetGroup,
+                    color: $0.color,
+                    icon: $0.icon
+                )
+            }
+
+        return MobileCatalog(
+            schemaVersion: metadata?.schemaVersion ?? schemaVersion ?? "1.0.0",
+            updatedAt: metadata?.updatedAt ?? updatedAt ?? ISO8601DateFormatter().string(from: Date()),
+            currency: metadata?.currency ?? currency ?? profile.currency,
+            profileId: profile.id,
+            profileName: profile.name,
+            accounts: activeAccounts,
+            categories: activeCategories
+        )
+    }
+}
+
+// MARK: - Transaction Inbox Models (mobile_transactions*.json)
 
 enum TransactionType: String, CaseIterable, Identifiable, Codable, Equatable, Sendable {
     case debit
@@ -188,7 +462,52 @@ enum TransferDirection: String, CaseIterable, Identifiable, Codable, Equatable, 
 }
 
 struct MobileTransactionsInbox: Codable, Equatable, Sendable {
+    let schemaVersion: String
+    let source: String
+    let updatedAt: String
     let transactions: [MobileTransaction]
+
+    enum CodingKeys: String, CodingKey {
+        case schemaVersion
+        case source
+        case updatedAt
+        case transactions
+    }
+
+    init(
+        schemaVersion: String = "1.0.0",
+        source: String = "mobile",
+        updatedAt: String = ISO8601DateFormatter().string(from: Date()),
+        transactions: [MobileTransaction]
+    ) {
+        self.schemaVersion = schemaVersion
+        self.source = source
+        self.updatedAt = updatedAt
+        self.transactions = transactions
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = try container.decodeIfPresent(String.self, forKey: .schemaVersion) ?? "1.0.0"
+        source = try container.decodeIfPresent(String.self, forKey: .source) ?? "mobile"
+        updatedAt = try container.decodeIfPresent(String.self, forKey: .updatedAt)
+            ?? ISO8601DateFormatter().string(from: Date())
+        transactions = try container.decodeIfPresent([MobileTransaction].self, forKey: .transactions) ?? []
+    }
+
+    static func merge(
+        existing: [MobileTransaction],
+        incoming: [MobileTransaction]
+    ) -> [MobileTransaction] {
+        var seenIds = Set<String>()
+        var result: [MobileTransaction] = []
+        for tx in existing + incoming {
+            if seenIds.insert(tx.id).inserted {
+                result.append(tx)
+            }
+        }
+        return result
+    }
 }
 
 struct MobileTransaction: Identifiable, Codable, Equatable, Sendable {
@@ -308,13 +627,15 @@ enum TransactionDateFormatter {
     }
 }
 
-// MARK: - Preview Sample Fixture
+// MARK: - Preview Sample Fixtures
 
 extension MobileCatalog {
     static let sample = MobileCatalog(
         schemaVersion: "1.0.0",
         updatedAt: "2026-12-18T18:45:00Z",
         currency: "USD",
+        profileId: FinanceProfile.sampleUS.id,
+        profileName: FinanceProfile.sampleUS.name,
         accounts: [
             CatalogAccount(
                 id: "11111111-1111-4111-8111-111111111101",
@@ -353,6 +674,54 @@ extension MobileCatalog {
                 budgetGroup: "non_monthly",
                 color: "#0EA5E9",
                 icon: "arrow-left-right"
+            )
+        ]
+    )
+
+    static let sampleIndia = MobileCatalog(
+        schemaVersion: "1.0.0",
+        updatedAt: "2026-12-26T10:20:00.000Z",
+        currency: "INR",
+        profileId: FinanceProfile.sampleIndia.id,
+        profileName: FinanceProfile.sampleIndia.name,
+        accounts: [
+            CatalogAccount(
+                id: "33333333-3333-4333-8333-333333333301",
+                name: "HDFC Savings (...4412)",
+                type: "savings",
+                institution: "HDFC Bank"
+            ),
+            CatalogAccount(
+                id: "33333333-3333-4333-8333-333333333302",
+                name: "ICICI Coral Card (...8821)",
+                type: "credit_card",
+                institution: "ICICI Bank"
+            )
+        ],
+        categories: [
+            CatalogCategory(
+                id: "44444444-4444-4444-8444-444444444401",
+                name: "Home / Loan EMI",
+                type: "expense",
+                budgetGroup: "fixed",
+                color: "#4F46E5",
+                icon: "landmark"
+            ),
+            CatalogCategory(
+                id: "44444444-4444-4444-8444-444444444402",
+                name: "Groceries",
+                type: "expense",
+                budgetGroup: "flexible",
+                color: "#10B981",
+                icon: "shopping-cart"
+            ),
+            CatalogCategory(
+                id: "44444444-4444-4444-8444-444444444403",
+                name: "Salary",
+                type: "income",
+                budgetGroup: "non_monthly",
+                color: "#22C55E",
+                icon: "briefcase"
             )
         ]
     )

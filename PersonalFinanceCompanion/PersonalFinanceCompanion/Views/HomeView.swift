@@ -25,15 +25,38 @@ struct HomeView: View {
                 .padding(.bottom, 24)
             }
             .background(Color(.systemGroupedBackground))
+            .refreshable {
+                await viewModel.refreshProfilesAndCatalog()
+            }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Label(
-                        viewModel.isDemoMode ? "Demo Inbox" : "Drive Inbox",
-                        systemImage: viewModel.isDemoMode ? "sparkles" : "externaldrive.fill.badge.checkmark"
-                    )
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(viewModel.isDemoMode ? .orange : FinanceTheme.emeraldAccent)
+                    Button {
+                        viewModel.isShowingProfileSwitcher = true
+                    } label: {
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(Color(hex: viewModel.activeProfile.displayColorHex))
+                                .frame(width: 9, height: 9)
+
+                            Text(viewModel.activeProfile.name)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+
+                            Text("· \(viewModel.activeProfile.currency.uppercased())")
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(.secondary)
+
+                            Image(systemName: "chevron.down")
+                                .font(.caption2.weight(.bold))
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Color(.secondarySystemFill), in: Capsule())
+                    }
+                    .accessibilityLabel("Switch Profile")
                 }
 
                 ToolbarItemGroup(placement: .topBarTrailing) {
@@ -61,26 +84,39 @@ struct HomeView: View {
             .safeAreaInset(edge: .bottom) {
                 addTransactionBottomBar
             }
+            .sheet(isPresented: $viewModel.isShowingProfileSwitcher) {
+                ProfileSwitcherSheet(viewModel: viewModel)
+            }
             .sheet(isPresented: $viewModel.isShowingAddTransaction, onDismiss: {
                 viewModel.pendingFormDraft = nil
             }) {
                 if let catalog = viewModel.catalog {
-                    AddTransactionView(catalog: catalog, initialDraft: viewModel.pendingFormDraft) { transaction in
+                    AddTransactionView(
+                        catalog: catalog,
+                        profile: viewModel.activeProfile,
+                        initialDraft: viewModel.pendingFormDraft
+                    ) { transaction in
                         try await viewModel.saveTransaction(transaction)
                     }
+                    .id(viewModel.activeProfile.id)
                 }
             }
             .sheet(isPresented: $viewModel.isShowingReceiptScanner) {
                 if let catalog = viewModel.catalog {
-                    ReceiptScannerSheet(catalog: catalog) { transactions in
+                    ReceiptScannerSheet(
+                        catalog: catalog,
+                        profile: viewModel.activeProfile
+                    ) { transactions in
                         try await viewModel.saveTransactions(transactions)
                     }
+                    .id(viewModel.activeProfile.id)
                 }
             }
             .sheet(isPresented: $viewModel.isShowingVoiceEntry) {
                 if let catalog = viewModel.catalog {
                     VoiceQuickEntrySheet(
                         catalog: catalog,
+                        profile: viewModel.activeProfile,
                         onSaveTransaction: { transaction in
                             try await viewModel.saveTransaction(transaction)
                         },
@@ -88,6 +124,7 @@ struct HomeView: View {
                             viewModel.openAddTransaction(with: draft)
                         }
                     )
+                    .id(viewModel.activeProfile.id)
                 }
             }
             .confirmationDialog(
@@ -138,15 +175,15 @@ struct HomeView: View {
             HStack {
                 HStack(spacing: 8) {
                     Circle()
-                        .fill(FinanceTheme.emeraldAccent)
+                        .fill(Color(hex: viewModel.activeProfile.displayColorHex))
                         .frame(width: 9, height: 9)
-                    Text("Catalog Synced")
+                    Text(viewModel.isDemoMode ? "\(viewModel.activeProfile.name) (Demo)" : viewModel.activeProfile.name)
                         .font(.subheadline.weight(.semibold))
                 }
 
                 Spacer()
 
-                Text(catalog.currency.uppercased())
+                Text("\(catalog.currencySymbol) \(catalog.currency.uppercased())")
                     .font(.caption.weight(.bold))
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
@@ -167,26 +204,39 @@ struct HomeView: View {
                 }
 
                 HStack {
-                    Text("Drive Folder")
+                    Text("Catalog File")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Text("My Drive / PersonalFinanceApp")
+                    Text(viewModel.activeProfile.mobileCatalogFileName)
                         .font(.caption.weight(.medium))
+                        .lineLimit(1)
                 }
 
                 HStack {
-                    Text("Schema Version")
+                    Text("Target Inbox")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Text("v\(catalog.schemaVersion)")
+                    Text(viewModel.activeProfile.mobileInboxFileName)
                         .font(.caption.weight(.medium))
+                        .lineLimit(1)
                 }
             }
 
+            if !viewModel.activeOfflineQueue.isEmpty {
+                HStack(spacing: 8) {
+                    Image(systemName: "icloud.slash.fill")
+                        .foregroundStyle(.orange)
+                    Text("\(viewModel.activeOfflineQueue.count) transaction(s) queued offline for this profile")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.orange)
+                }
+                .padding(.vertical, 4)
+            }
+
             Button {
-                Task { await viewModel.refreshCatalog() }
+                Task { await viewModel.refreshProfilesAndCatalog() }
             } label: {
                 HStack(spacing: 8) {
                     if viewModel.isBusy {
@@ -195,7 +245,7 @@ struct HomeView: View {
                     } else {
                         Image(systemName: "arrow.triangle.2.circlepath")
                     }
-                    Text(viewModel.isBusy ? (viewModel.loadingStepText ?? "Refreshing...") : "Refresh Catalog")
+                    Text(viewModel.isBusy ? (viewModel.loadingStepText ?? "Refreshing...") : "Refresh Profiles & Catalog")
                         .font(.subheadline.weight(.semibold))
                 }
                 .frame(maxWidth: .infinity)
@@ -341,12 +391,13 @@ struct HomeView: View {
     private var demoInboxPreviewSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Generated mobile_transactions.json")
+                Text("Generated \(viewModel.activeProfile.mobileInboxFileName)")
                     .font(.headline)
+                    .lineLimit(1)
 
                 Spacer()
 
-                Text("\(viewModel.demoTransactions.count)")
+                Text("\(viewModel.activeDemoTransactions.count)")
                     .font(.caption.weight(.bold).monospacedDigit())
                     .padding(.horizontal, 9)
                     .padding(.vertical, 4)
@@ -354,8 +405,8 @@ struct HomeView: View {
                     .foregroundStyle(FinanceTheme.emeraldAccent)
             }
 
-            if viewModel.demoTransactions.isEmpty {
-                Text("Tap 'Add Transaction' below to test generating inbox JSON payloads.")
+            if viewModel.activeDemoTransactions.isEmpty {
+                Text("Tap 'Add Transaction' below to test generating inbox JSON payloads for \(viewModel.activeProfile.name).")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)

@@ -22,6 +22,9 @@ Native Swift 6 / SwiftUI companion app for iOS 18+ (tailored for iPhone 17 Pro M
 - `PersonalFinanceCompanion/PersonalFinanceCompanion/Services/SpeechTranscriberService.swift` — On-device `Speech` + `AVAudioEngine` live voice transcription.
 - `PersonalFinanceCompanion/PersonalFinanceCompanion/Views/ReceiptScannerSheet.swift` — Camera/photo bill scanner with **Split by Category** vs **Merge into Single** toggle before Drive upload.
 - `PersonalFinanceCompanion/PersonalFinanceCompanion/Views/VoiceQuickEntrySheet.swift` — Voice & natural-language transaction translator with live JSON preview.
+- `PersonalFinanceCompanion/PersonalFinanceCompanion/Services/ProfileStorageService.swift` — Per-profile `UserDefaults` cache (`activeProfileId`, `profiles.json`, per-profile catalogs, and isolated offline pending queues).
+- `PersonalFinanceCompanion/PersonalFinanceCompanion/Views/ProfileSwitcherSheet.swift` — Read-only profile switcher sheet with currency badges and refresh action.
+- `Config/profiles.sample.json` — Sample multi-profile manifest (`US Finances` USD & `India Finances` INR).
 - `Config/Info.plist.example` — Template `Info.plist` keys for `GIDClientID` and `CFBundleURLTypes`.
 - `Config/mobile_catalog.sample.json` — Sample `mobile_catalog.json` payload for seeding `My Drive / PersonalFinanceApp /` during live Drive testing.
 

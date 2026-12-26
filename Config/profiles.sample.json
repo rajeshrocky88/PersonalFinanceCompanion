@@ -1,0 +1,29 @@
+{
+  "schemaVersion": "1.0.0",
+  "profiles": [
+    {
+      "id": "default",
+      "name": "US Finances",
+      "currency": "USD",
+      "color": "#2563EB",
+      "dataFileName": "finance_data.json",
+      "mobileCatalogFileName": "mobile_catalog.json",
+      "mobileInboxFileName": "mobile_transactions.json",
+      "createdAt": "2026-12-26T10:00:00.000Z",
+      "updatedAt": "2026-12-26T10:05:00.000Z",
+      "isDeleted": false
+    },
+    {
+      "id": "8b3f1c20-4a2e-4f10-9c12-123456789abc",
+      "name": "India Finances",
+      "currency": "INR",
+      "color": "#10B981",
+      "dataFileName": "finance_data_8b3f1c20-4a2e-4f10-9c12-123456789abc.json",
+      "mobileCatalogFileName": "mobile_catalog_8b3f1c20-4a2e-4f10-9c12-123456789abc.json",
+      "mobileInboxFileName": "mobile_transactions_8b3f1c20-4a2e-4f10-9c12-123456789abc.json",
+      "createdAt": "2026-12-26T10:15:00.000Z",
+      "updatedAt": "2026-12-26T10:15:00.000Z",
+      "isDeleted": false
+    }
+  ]
+}

@@ -19,20 +19,27 @@ struct ToastBanner: Identifiable, Equatable {
 final class AppViewModel {
     private let authService: GoogleAuthProviding
     private let driveService: GoogleDriveServicing
+    private let storage: ProfileStoring
 
     var currentUser: AuthenticatedGoogleUser?
     var folderId: String?
-    var catalog: MobileCatalog?
-    var pendingInboxCount: Int = 0
-    var isDemoMode: Bool = false
-    var demoTransactions: [MobileTransaction] = []
 
+    var profiles: [FinanceProfile]
+    var activeProfile: FinanceProfile
+    var catalogsByProfileId: [String: MobileCatalog]
+    var remoteInboxCountsByProfileId: [String: Int] = [:]
+    var offlineQueuesByProfileId: [String: [MobileTransaction]]
+    var demoTransactionsByProfileId: [String: [MobileTransaction]] = [:]
+
+    var isDemoMode: Bool = false
     var isRestoringSession: Bool = false
     var isBusy: Bool = false
     var loadingStepText: String?
+
     var isShowingAddTransaction: Bool = false
     var isShowingReceiptScanner: Bool = false
     var isShowingVoiceEntry: Bool = false
+    var isShowingProfileSwitcher: Bool = false
     var pendingFormDraft: NaturalLanguageTransactionDraft?
 
     var activeAlert: AlertItem?
@@ -43,16 +50,51 @@ final class AppViewModel {
     convenience init() {
         self.init(
             authService: GoogleAuthService(),
-            driveService: GoogleDriveService()
+            driveService: GoogleDriveService(),
+            storage: ProfileStorageService()
         )
     }
 
     init(
         authService: GoogleAuthProviding,
-        driveService: GoogleDriveServicing
+        driveService: GoogleDriveServicing,
+        storage: ProfileStoring = ProfileStorageService()
     ) {
         self.authService = authService
         self.driveService = driveService
+        self.storage = storage
+
+        let cachedProfiles = storage.loadCachedProfiles()
+        let savedId = storage.loadActiveProfileId()
+        self.profiles = cachedProfiles
+        self.activeProfile = cachedProfiles.first(where: { $0.id == savedId })
+            ?? cachedProfiles.first
+            ?? .defaultPrimary
+        self.catalogsByProfileId = storage.loadCachedCatalogs()
+        self.offlineQueuesByProfileId = storage.loadOfflineQueues()
+    }
+
+    var catalog: MobileCatalog? {
+        catalogsByProfileId[activeProfile.id]
+    }
+
+    var activeOfflineQueue: [MobileTransaction] {
+        offlineQueuesByProfileId[activeProfile.id] ?? []
+    }
+
+    var totalOfflineQueuedCount: Int {
+        offlineQueuesByProfileId.values.reduce(0) { $0 + $1.count }
+    }
+
+    var activeDemoTransactions: [MobileTransaction] {
+        demoTransactionsByProfileId[activeProfile.id] ?? []
+    }
+
+    var pendingInboxCount: Int {
+        if isDemoMode {
+            return activeDemoTransactions.count
+        }
+        return (remoteInboxCountsByProfileId[activeProfile.id] ?? 0) + activeOfflineQueue.count
     }
 
     var isAuthenticatedAndSynced: Bool {
@@ -66,12 +108,15 @@ final class AppViewModel {
     var demoInboxJSONPreview: String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .withoutEscapingSlashes]
-        guard let data = try? encoder.encode(MobileTransactionsInbox(transactions: demoTransactions)),
+        let inbox = MobileTransactionsInbox(transactions: activeDemoTransactions)
+        guard let data = try? encoder.encode(inbox),
               let jsonString = String(data: data, encoding: .utf8) else {
             return "{ \"transactions\": [] }"
         }
         return jsonString
     }
+
+    // MARK: - Auth & Session Lifecycle
 
     func restoreSessionIfAvailable() async {
         isRestoringSession = true
@@ -82,7 +127,7 @@ final class AppViewModel {
                 return
             }
             currentUser = restoredUser
-            await loadCatalogFromDrive()
+            await loadProfilesAndCatalogFromDrive()
         } catch GoogleAuthError.missingClientID {
             // Leave on LoginView until user configures Info.plist or taps Sign In.
         } catch {
@@ -103,7 +148,7 @@ final class AppViewModel {
         do {
             let user = try await authService.signIn()
             currentUser = user
-            await performDriveCatalogSync()
+            await performDriveSync()
         } catch GoogleAuthError.cancelled {
             // User dismissed Google OAuth sheet; no alert needed.
         } catch {
@@ -120,43 +165,97 @@ final class AppViewModel {
             fullName: "Alex Morgan"
         )
         folderId = "demo-personal-finance-folder"
-        catalog = .sample
-        demoTransactions = []
-        pendingInboxCount = 0
+        profiles = [.sampleUS, .sampleIndia]
+        activeProfile = .sampleUS
+        catalogsByProfileId = [
+            FinanceProfile.sampleUS.id: .sample,
+            FinanceProfile.sampleIndia.id: .sampleIndia
+        ]
+        demoTransactionsByProfileId = [:]
         activeAlert = nil
         showToast(
             ToastBanner(
                 title: "Demo Mode Active",
-                subtitle: "Loaded sample mobile_catalog.json",
+                subtitle: "Loaded US (USD) & India (INR) profiles",
                 isSuccess: true
             )
         )
     }
 
-    func refreshCatalog() async {
-        guard currentUser != nil, !isBusy else { return }
+    // MARK: - Multi-Profile Switching & Refresh
+
+    func selectProfile(_ profile: FinanceProfile) async {
+        guard profile.id != activeProfile.id else {
+            isShowingProfileSwitcher = false
+            return
+        }
+
+        // Clear any open form/scanner sheets so stale account/category IDs can never cross profiles.
+        isShowingAddTransaction = false
+        isShowingReceiptScanner = false
+        isShowingVoiceEntry = false
+        pendingFormDraft = nil
+        isShowingProfileSwitcher = false
+
+        activeProfile = profile
+        if !isDemoMode {
+            storage.saveActiveProfileId(profile.id)
+        }
 
         if isDemoMode {
-            let sample = MobileCatalog.sample
-            catalog = MobileCatalog(
-                schemaVersion: sample.schemaVersion,
-                updatedAt: ISO8601DateFormatter().string(from: Date()),
-                currency: sample.currency,
-                accounts: sample.accounts,
-                categories: sample.categories
-            )
             showToast(
                 ToastBanner(
-                    title: "Demo Catalog Refreshed",
-                    subtitle: "\(sample.accounts.count) accounts • \(sample.categories.count) categories",
+                    title: "Switched to \(profile.name)",
+                    subtitle: "\(profile.currencySymbol) \(profile.currency.uppercased()) • \(profile.mobileInboxFileName)",
                     isSuccess: true
                 )
             )
             return
         }
 
-        await loadCatalogFromDrive()
+        await refreshActiveProfileCatalogOnly()
+        showToast(
+            ToastBanner(
+                title: "Switched to \(profile.name)",
+                subtitle: "\(profile.currencySymbol) \(profile.currency.uppercased()) • \(profile.mobileInboxFileName)",
+                isSuccess: true
+            )
+        )
     }
+
+    func refreshCatalog() async {
+        await refreshProfilesAndCatalog()
+    }
+
+    func refreshProfilesAndCatalog() async {
+        guard currentUser != nil, !isBusy else { return }
+
+        if isDemoMode {
+            let nowISO = ISO8601DateFormatter().string(from: Date())
+            let base = activeProfile.id == FinanceProfile.sampleIndia.id ? MobileCatalog.sampleIndia : MobileCatalog.sample
+            catalogsByProfileId[activeProfile.id] = MobileCatalog(
+                schemaVersion: base.schemaVersion,
+                updatedAt: nowISO,
+                currency: base.currency,
+                profileId: activeProfile.id,
+                profileName: activeProfile.name,
+                accounts: base.accounts,
+                categories: base.categories
+            )
+            showToast(
+                ToastBanner(
+                    title: "\(activeProfile.name) Refreshed",
+                    subtitle: "\(base.accounts.count) accounts • \(base.categories.count) categories",
+                    isSuccess: true
+                )
+            )
+            return
+        }
+
+        await loadProfilesAndCatalogFromDrive()
+    }
+
+    // MARK: - Transaction Saving (Strict Per-Profile Isolation)
 
     func openAddTransaction(with draft: NaturalLanguageTransactionDraft? = nil) {
         pendingFormDraft = draft
@@ -170,72 +269,84 @@ final class AppViewModel {
     func saveTransactions(_ transactions: [MobileTransaction]) async throws {
         guard !transactions.isEmpty else { return }
 
-        if isDemoMode {
-            demoTransactions.append(contentsOf: transactions)
-            pendingInboxCount = demoTransactions.count
+        // Snapshot target profile at save invocation so switching cannot cross-contaminate files.
+        let targetProfile = activeProfile
+        let totalAmount = transactions.reduce(0.0) { $0 + $1.amount }
+        let formattedAmount = targetProfile.formatAmount(totalAmount)
+        let summarySubtitle: String = transactions.count == 1
+            ? "\(transactions[0].merchant) • \(formattedAmount)"
+            : "\(transactions.count) transactions • \(formattedAmount)"
 
-            let symbol = catalog?.currencySymbol ?? "$"
-            let totalAmount = transactions.reduce(0.0) { $0 + $1.amount }
-            let formattedAmount = String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), totalAmount)
-            let subtitle: String = transactions.count == 1
-                ? "\(transactions[0].merchant) • \(symbol)\(formattedAmount)"
-                : "\(transactions.count) transactions • \(symbol)\(formattedAmount)"
+        if isDemoMode {
+            let existing = demoTransactionsByProfileId[targetProfile.id] ?? []
+            demoTransactionsByProfileId[targetProfile.id] = MobileTransactionsInbox.merge(
+                existing: existing,
+                incoming: transactions
+            )
             showToast(
                 ToastBanner(
-                    title: "Saved to Demo Inbox",
-                    subtitle: subtitle,
+                    title: "Saved to \(targetProfile.name)",
+                    subtitle: summarySubtitle,
                     isSuccess: true
                 )
             )
             return
         }
 
-        let accessToken = try await authService.validAccessToken()
+        do {
+            let accessToken = try await authService.validAccessToken()
+            let targetFolderId = try await resolveFolderId(accessToken: accessToken)
 
-        let targetFolderId: String
-        if let existingFolderId = folderId {
-            targetFolderId = existingFolderId
-        } else {
-            let resolvedFolderId = try await driveService.locatePersonalFinanceFolderId(accessToken: accessToken)
-            folderId = resolvedFolderId
-            targetFolderId = resolvedFolderId
-        }
-
-        let updatedInbox = try await driveService.appendTransactions(
-            transactions,
-            folderId: targetFolderId,
-            accessToken: accessToken
-        )
-        pendingInboxCount = updatedInbox.transactions.count
-
-        let symbol = catalog?.currencySymbol ?? "$"
-        let totalAmount = transactions.reduce(0.0) { $0 + $1.amount }
-        let formattedAmount = String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), totalAmount)
-        let subtitle: String = transactions.count == 1
-            ? "\(transactions[0].merchant) • \(symbol)\(formattedAmount)"
-            : "\(transactions.count) transactions • \(symbol)\(formattedAmount)"
-        showToast(
-            ToastBanner(
-                title: transactions.count == 1 ? "Transaction Saved to Drive" : "Transactions Saved to Drive",
-                subtitle: subtitle,
-                isSuccess: true
+            let updatedInbox = try await driveService.appendTransactions(
+                transactions,
+                fileName: targetProfile.mobileInboxFileName,
+                folderId: targetFolderId,
+                accessToken: accessToken
             )
-        )
+            remoteInboxCountsByProfileId[targetProfile.id] = updatedInbox.transactions.count
+
+            showToast(
+                ToastBanner(
+                    title: transactions.count == 1
+                        ? "Saved to \(targetProfile.name)"
+                        : "\(transactions.count) Saved to \(targetProfile.name)",
+                    subtitle: summarySubtitle,
+                    isSuccess: true
+                )
+            )
+        } catch let urlError as URLError {
+            // Network unavailable: queue strictly under targetProfile.id so it never leaks to another profile.
+            let queued = storage.enqueueOfflineTransactions(transactions, forProfileId: targetProfile.id)
+            offlineQueuesByProfileId[targetProfile.id] = queued
+            showToast(
+                ToastBanner(
+                    title: "Saved Offline (\(targetProfile.name))",
+                    subtitle: "\(summarySubtitle) • \(urlError.localizedDescription)",
+                    isSuccess: true
+                )
+            )
+        }
     }
 
     func signOut() {
         if !isDemoMode {
             authService.signOut()
+            storage.clearAll()
         }
         isDemoMode = false
-        demoTransactions = []
         currentUser = nil
         folderId = nil
-        catalog = nil
-        pendingInboxCount = 0
+        profiles = [.defaultPrimary]
+        activeProfile = .defaultPrimary
+        catalogsByProfileId = [:]
+        remoteInboxCountsByProfileId = [:]
+        offlineQueuesByProfileId = [:]
+        demoTransactionsByProfileId = [:]
+
         isShowingAddTransaction = false
         isShowingReceiptScanner = false
         isShowingVoiceEntry = false
+        isShowingProfileSwitcher = false
         pendingFormDraft = nil
         toastBanner = nil
         activeAlert = nil
@@ -255,42 +366,132 @@ final class AppViewModel {
         }
     }
 
-    // MARK: - Private Sync Helpers
+    // MARK: - Private Drive Sync Helpers
 
-    private func loadCatalogFromDrive() async {
+    private func loadProfilesAndCatalogFromDrive() async {
         isBusy = true
         defer {
             isBusy = false
             loadingStepText = nil
         }
 
-        await performDriveCatalogSync()
+        await performDriveSync()
     }
 
-    private func performDriveCatalogSync() async {
+    private func performDriveSync() async {
         do {
             loadingStepText = "Authorizing Google Drive..."
             let accessToken = try await authService.validAccessToken()
+            let resolvedFolderId = try await resolveFolderId(accessToken: accessToken)
 
-            loadingStepText = "Locating PersonalFinanceApp folder..."
-            let resolvedFolderId = try await driveService.locatePersonalFinanceFolderId(accessToken: accessToken)
-            folderId = resolvedFolderId
-
-            loadingStepText = "Downloading mobile_catalog.json..."
-            let fetchedCatalog = try await driveService.fetchMobileCatalog(
+            loadingStepText = "Loading profiles.json..."
+            let fetchedProfiles = try await driveService.fetchProfiles(
                 folderId: resolvedFolderId,
                 accessToken: accessToken
             )
-            catalog = fetchedCatalog
+            profiles = fetchedProfiles
+            storage.saveCachedProfiles(fetchedProfiles)
 
-            loadingStepText = "Checking mobile_transactions.json..."
-            pendingInboxCount = (try? await driveService.fetchPendingTransactionsCount(
+            // Re-resolve active profile; fall back to first active profile if deleted/missing.
+            let desiredId = activeProfile.id
+            if let matched = fetchedProfiles.first(where: { $0.id == desiredId }) {
+                activeProfile = matched
+            } else if let fallback = fetchedProfiles.first {
+                activeProfile = fallback
+                storage.saveActiveProfileId(fallback.id)
+            }
+
+            // Flush any offline-queued transactions strictly to each profile's own inbox file.
+            await flushOfflineQueues(folderId: resolvedFolderId, accessToken: accessToken)
+
+            try await syncCatalogAndCount(
+                for: activeProfile,
                 folderId: resolvedFolderId,
                 accessToken: accessToken
-            )) ?? 0
+            )
         } catch {
             presentError(title: "Drive Sync Error", error: error)
         }
+    }
+
+    private func refreshActiveProfileCatalogOnly() async {
+        guard currentUser != nil, !isBusy else { return }
+        isBusy = true
+        defer {
+            isBusy = false
+            loadingStepText = nil
+        }
+
+        do {
+            let accessToken = try await authService.validAccessToken()
+            let resolvedFolderId = try await resolveFolderId(accessToken: accessToken)
+            await flushOfflineQueues(folderId: resolvedFolderId, accessToken: accessToken)
+            try await syncCatalogAndCount(
+                for: activeProfile,
+                folderId: resolvedFolderId,
+                accessToken: accessToken
+            )
+        } catch {
+            if catalogsByProfileId[activeProfile.id] == nil {
+                presentError(title: "Profile Sync Error", error: error)
+            }
+        }
+    }
+
+    private func syncCatalogAndCount(
+        for profile: FinanceProfile,
+        folderId: String,
+        accessToken: String
+    ) async throws {
+        loadingStepText = "Downloading \(profile.mobileCatalogFileName)..."
+        let fetchedCatalog = try await driveService.fetchCatalog(
+            for: profile,
+            folderId: folderId,
+            accessToken: accessToken
+        )
+        catalogsByProfileId[profile.id] = fetchedCatalog
+        storage.saveCachedCatalog(fetchedCatalog, forProfileId: profile.id)
+
+        loadingStepText = "Checking \(profile.mobileInboxFileName)..."
+        remoteInboxCountsByProfileId[profile.id] = (try? await driveService.fetchPendingTransactionsCount(
+            fileName: profile.mobileInboxFileName,
+            folderId: folderId,
+            accessToken: accessToken
+        )) ?? 0
+    }
+
+    private func flushOfflineQueues(folderId: String, accessToken: String) async {
+        let queues = offlineQueuesByProfileId
+        for (profileId, queuedTransactions) in queues where !queuedTransactions.isEmpty {
+            guard let targetProfile = profiles.first(where: { $0.id == profileId }) else {
+                // Profile was deleted in Web App; do not upload its orphaned queue to another profile.
+                continue
+            }
+            loadingStepText = "Syncing \(queuedTransactions.count) queued for \(targetProfile.name)..."
+            do {
+                let updated = try await driveService.appendTransactions(
+                    queuedTransactions,
+                    fileName: targetProfile.mobileInboxFileName,
+                    folderId: folderId,
+                    accessToken: accessToken
+                )
+                storage.clearOfflineQueue(forProfileId: profileId)
+                offlineQueuesByProfileId.removeValue(forKey: profileId)
+                remoteInboxCountsByProfileId[profileId] = updated.transactions.count
+            } catch {
+                // Leave failed queue intact for retry on next sync.
+            }
+        }
+    }
+
+    private func resolveFolderId(accessToken: String) async throws -> String {
+        if let existingFolderId = folderId {
+            return existingFolderId
+        }
+        loadingStepText = "Locating PersonalFinanceApp folder..."
+        let resolved = try await driveService.locatePersonalFinanceFolderId(accessToken: accessToken)
+        folderId = resolved
+        return resolved
     }
 
     private func presentError(title: String, error: Error) {
@@ -305,9 +506,14 @@ final class AppViewModel {
 
 extension AppViewModel {
     static var previewAuthenticated: AppViewModel {
+        let suite = UserDefaults(suiteName: "preview.appviewmodel") ?? .standard
+        let storage = ProfileStorageService(defaults: suite)
+        storage.clearAll()
+
         let vm = AppViewModel(
             authService: MockGoogleAuthService(),
-            driveService: MockGoogleDriveService()
+            driveService: MockGoogleDriveService(),
+            storage: storage
         )
         vm.currentUser = AuthenticatedGoogleUser(
             userID: "preview-user",
@@ -316,8 +522,13 @@ extension AppViewModel {
             fullName: "Alex Morgan"
         )
         vm.folderId = "preview-folder-id"
-        vm.catalog = .sample
-        vm.pendingInboxCount = 2
+        vm.profiles = [.sampleUS, .sampleIndia]
+        vm.activeProfile = .sampleUS
+        vm.catalogsByProfileId = [
+            FinanceProfile.sampleUS.id: .sample,
+            FinanceProfile.sampleIndia.id: .sampleIndia
+        ]
+        vm.remoteInboxCountsByProfileId = [FinanceProfile.sampleUS.id: 2]
         vm.isRestoringSession = false
         return vm
     }
